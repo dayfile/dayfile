@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fixed a redirect loop for a signed-in visitor following a link to the site from elsewhere (the homepage link on PyPI, say): the browser gave up between `/log` and `/account`. They now see an "Open your log" button.
+- Self-hosted web view: open to-dos can be closed from the page. Give the web server a write token (`DAYFILE_WRITE_TOKEN_FILE`, or `DAYFILE_WRITE_TOKEN`) and each open to-do shows a Close button with an optional *Why?* note. Without a token the view stays read-only. See `deploy/selfhost/README.md`.
 
 ## 0.2.2
 

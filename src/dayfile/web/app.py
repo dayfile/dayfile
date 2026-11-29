@@ -34,7 +34,16 @@ from dayfile.web import oauth, present, uptimerobot
 from dayfile.web.accounts import control as control_mod
 from dayfile.web.accounts import grants, store
 from dayfile.web.accounts.github import GitHubError, GitHubOAuth
-from dayfile.web.client import ApiResult, Fetch, Post, http_fetch, http_post, http_status
+from dayfile.web.client import (
+    ApiResult,
+    Fetch,
+    Lookup,
+    Post,
+    http_fetch,
+    http_lookup,
+    http_post,
+    http_status,
+)
 from dayfile.web.creds import TOKEN, parse_credentials, parse_single_token
 from dayfile.web.history import INTERVAL, StatusHistory
 
@@ -127,6 +136,8 @@ def create_web_app(
     clock: Callable[[], str] = timefmt.now,
     control: control_mod.Control | None = None,
     post: Post | None = None,
+    lookup: Lookup | None = None,
+    write_token: str | None = None,
     signup: str | None = None,
     discovery: bool | None = None,
     probe: Callable[[], str] | None = None,
@@ -191,6 +202,11 @@ def create_web_app(
     )
     app.state.fetch = fetch or http_fetch(api_url, base_domain)
     app.state.post = post or http_post(api_url, base_domain)
+    app.state.lookup = lookup or http_lookup(api_url, base_domain)
+    # A self-hosted log has no accounts to mint write tokens, so closing from the page needs one
+    # the operator hands the web server: $DAYFILE_WRITE_TOKEN_FILE, or $DAYFILE_WRITE_TOKEN.
+    closer = (write_token if write_token is not None else held_write_token()) if single_log else ""
+    closer = closer if TOKEN.fullmatch(closer or "") else ""
     budgets = Window(monotonic)
 
     def nav_state(request: Request) -> dict[str, str]:
@@ -222,6 +238,7 @@ def create_web_app(
     )
     templates.env.globals["github_enabled"] = accounts_on
     templates.env.globals["single_log"] = single_log
+    templates.env.globals["can_close"] = bool(closer)
     # Static files are cached for a week, so the page links carry a hash of the file they name.
     templates.env.globals["asset_v"] = {
         name: hashlib.sha256((HERE / "static" / name).read_bytes()).hexdigest()[:10]
@@ -538,6 +555,40 @@ def create_web_app(
             saved=q.get("saved") == "1",
             error=q.get("error", "")[:200],
         )
+
+    if closer:
+
+        @app.post("/log/event/{event_id}/{action}")
+        async def close_with_held_token(
+            request: Request, event_id: str, action: str, note: str = Form("")
+        ) -> Response:
+            """Self-hosted: close an open to-do the viewer can read, as the held write token."""
+            if action != "close" or not ULID.fullmatch(event_id):
+                raise HTTPException(404)
+            if not same_origin(request):
+                return message(
+                    request, 403, "Not allowed", "That request did not come from this site."
+                )
+            viewer = session(request)
+            if viewer is None:
+                return RedirectResponse("/login", status_code=303)
+            seen = await run_in_threadpool(request.app.state.lookup, *viewer, event_id)
+            if seen.status in (401, 403):  # the viewer's own token has lapsed
+                return signed_out(RedirectResponse("/login", status_code=303))
+            if seen.status != 200 or not isinstance(seen.body, dict):
+                shown = "That event could not be found."
+            elif seen.body.get("status") != "open":
+                shown = "That to-do is not open."
+            else:
+                event: dict[str, Any] = {"refs": [{"rel": "completes", "id": event_id}]}
+                if note.strip():
+                    event["body"] = note.strip()[:1000]
+                done = await run_in_threadpool(request.app.state.post, viewer[0], closer, event)
+                if done.status in (200, 201):
+                    return RedirectResponse("/log", status_code=303)
+                said = done.body.get("error") if isinstance(done.body, dict) else None
+                shown = str(said or "That could not be saved.")[:200]
+            return RedirectResponse("/log?" + urlencode({"error": shown}), status_code=303)
 
     if accounts_on:
 
@@ -1640,6 +1691,17 @@ def create_web_app(
         return again.status == 200 and isinstance(again.body, dict) and closes(again.body["events"])
 
     return app
+
+
+def held_write_token() -> str:
+    """The write token handed to a self-hosted web server, from its file or environment."""
+    path = os.environ.get("DAYFILE_WRITE_TOKEN_FILE")
+    if path:
+        try:
+            return Path(path).read_text().strip()
+        except OSError:
+            return ""
+    return os.environ.get("DAYFILE_WRITE_TOKEN", "").strip()
 
 
 def github_from_environment(site_origin: str) -> GitHubOAuth | None:

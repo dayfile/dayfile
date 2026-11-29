@@ -28,10 +28,23 @@ uvicorn dayfile.app:app --port 8000
 DAYFILE_SINGLE_LOG=1 DAYFILE_API_URL=http://127.0.0.1:8000 uvicorn dayfile.web:app --port 8001
 ```
 
-Open `http://localhost:8001` and paste the read token or any of the feed URLs. The web view is read-only and updates
-by itself; add events with `dayfile add`, a script, or a write token
+Open `http://localhost:8001` and paste the read token or any of the feed URLs. The web view updates by itself and is
+read-only unless you turn on closing (below); add events with `dayfile add`, a script, or a write token
 (`dayfile token create --labels self --write-source adapter:cli`). The feeds work without the web view, at
 `http://127.0.0.1:8000/t/<read token>/feed.json` and `feed.atom`.
+
+To close to-dos from the page, give the web view a write token of its own. Anyone who can sign in can then close
+any open to-do they can read, so do this only for a web view that only you or people you trust can reach:
+
+```
+dayfile token create --labels self --write-source web    # prints the token once
+echo '<that token>' > ~/.config/dayfile/web-write-token && chmod 600 ~/.config/dayfile/web-write-token
+DAYFILE_WRITE_TOKEN_FILE=~/.config/dayfile/web-write-token DAYFILE_SINGLE_LOG=1 \
+  DAYFILE_API_URL=http://127.0.0.1:8000 uvicorn dayfile.web:app --port 8001
+```
+
+Open to-dos then show a Close button with an optional *Why?* note. (`DAYFILE_WRITE_TOKEN` works too, but a file keeps
+the token out of the process list.) Posting new events and retracting stay in the CLI and API.
 
 Both servers listen only on this machine (127.0.0.1). To use the web view from another computer, put an HTTPS proxy
 in front (section 3 has one). Without HTTPS, browsers drop the sign-in cookie on any address except `localhost`, so
