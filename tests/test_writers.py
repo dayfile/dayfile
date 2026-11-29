@@ -304,10 +304,25 @@ def test_close_endpoint_takes_no_body_or_an_own_title(client, conn):
     assert r.status_code == 201 and r.json()["title"] == "Done"
 
 
-def test_close_endpoint_refuses_anything_but_a_title_and_a_body(client, conn):
+def test_a_closing_event_carries_tags_but_never_todo(client, conn):
     t = create_token(conn, ["self"], write_sources=["adapter:phone"])
     todo = _open_todo(client, t)
-    for body in ({"tags": ["x"]}, {"refs": []}, ["a"], "text"):
+    for tags in (["todo"], ["Bad Tag"], "reviewed"):
+        r = client.post(f"/events/{todo['id']}/close", json={"tags": tags}, headers=bearer(t))
+        assert r.status_code == 422
+    r = client.post(
+        f"/events/{todo['id']}/close", json={"tags": ["reviewed", "deploy"]}, headers=bearer(t)
+    )
+    assert r.status_code == 201 and r.json()["tags"] == ["reviewed", "deploy"]
+    read = create_token(conn, ["self"])
+    tagged = client.get("/events", params={"tag": "reviewed"}, headers=bearer(read)).json()
+    assert [e["id"] for e in tagged["events"]] == [r.json()["id"]]
+
+
+def test_close_endpoint_refuses_anything_but_a_title_a_body_and_tags(client, conn):
+    t = create_token(conn, ["self"], write_sources=["adapter:phone"])
+    todo = _open_todo(client, t)
+    for body in ({"refs": []}, {"audience": ["x"]}, ["a"], "text"):
         r = client.post(f"/events/{todo['id']}/close", json=body, headers=bearer(t))
         assert r.status_code == 422
     assert client.post("/events/not-an-id/close", headers=bearer(t)).status_code == 422
@@ -350,7 +365,7 @@ def test_retract_endpoint_has_the_same_limits_as_close(client, conn):
     assert client.post(f"/events/{todo['id']}/retract").status_code == 401
     assert (
         client.post(
-            f"/events/{todo['id']}/retract", json={"tags": ["x"]}, headers=bearer(t)
+            f"/events/{todo['id']}/retract", json={"audience": ["x"]}, headers=bearer(t)
         ).status_code
         == 422
     )

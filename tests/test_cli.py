@@ -116,6 +116,16 @@ def test_close_builds_an_event_that_completes_the_target_with_a_note():
     assert ev["body"] == "all green" and "title" not in ev  # the title is inherited
 
 
+def test_close_and_retract_take_tags():
+    target = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    ev = cli.build_close_event(
+        cli.parse_args(["close", target, "--tag", "reviewed", "--tag", "ok"])
+    )
+    assert ev["tags"] == ["reviewed", "ok"]
+    ev = cli.build_close_event(cli.parse_args(["retract", target]))
+    assert "tags" not in ev
+
+
 def test_close_writes_straight_to_the_database_and_closes_the_todo(tmp_path, capsys):
     db_path = tmp_path / "d.db"
     assert cli.main(["add", "Renew domain", "--todo", "--db", str(db_path)]) == 0

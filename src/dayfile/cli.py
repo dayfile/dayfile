@@ -55,6 +55,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "id", help=f"the id of {what}: the last 6 or more characters of it, or all of it"
         )
         refer.add_argument("--note", help="why")
+        refer.add_argument("--tag", action="append", default=[], help="tag the event; repeatable")
         refer.add_argument(
             "--db",
             default=None,
@@ -238,6 +239,8 @@ def build_close_event(args: argparse.Namespace) -> dict[str, Any]:
     }
     if args.note:
         ev["body"] = args.note
+    if args.tag:
+        ev["tags"] = args.tag
     return ev
 
 

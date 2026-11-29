@@ -602,8 +602,10 @@ def _referring_event(rel: str, event_id: str, body: Any) -> dict[str, Any]:
     """The event that completes or retracts `event_id`, from an optional title and body."""
     if not re.fullmatch(r"[0-9A-HJKMNP-TV-Z]{26}", event_id) and clean_id_tail(event_id) is None:
         raise ValueError("not an event id: use the full id or its last 6 or more characters")
-    if not isinstance(body, dict) or set(body) - {"title", "body"}:
-        raise ValueError("send a JSON object with only a title and a body, or nothing")
+    if not isinstance(body, dict) or set(body) - {"title", "body", "tags"}:
+        raise ValueError("send a JSON object with only a title, a body and tags, or nothing")
+    if "todo" in (body.get("tags") or []):
+        raise ValueError("a closing event cannot be tagged todo: that would open a new to-do")
     return {"refs": [{"rel": rel, "id": event_id}], **body}
 
 

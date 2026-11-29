@@ -560,7 +560,11 @@ def create_web_app(
 
         @app.post("/log/event/{event_id}/{action}")
         async def close_with_held_token(
-            request: Request, event_id: str, action: str, note: str = Form("")
+            request: Request,
+            event_id: str,
+            action: str,
+            note: str = Form(""),
+            tags: str = Form(""),
         ) -> Response:
             """Self-hosted: close an open to-do the viewer can read, as the held write token."""
             if action != "close" or not ULID.fullmatch(event_id):
@@ -583,6 +587,8 @@ def create_web_app(
                 event: dict[str, Any] = {"refs": [{"rel": "completes", "id": event_id}]}
                 if note.strip():
                     event["body"] = note.strip()[:1000]
+                if closing_tags(tags):
+                    event["tags"] = closing_tags(tags)
                 done = await run_in_threadpool(request.app.state.post, viewer[0], closer, event)
                 if done.status in (200, 201):
                     return RedirectResponse("/log", status_code=303)
@@ -1380,7 +1386,11 @@ def create_web_app(
 
         @app.post("/log/event/{event_id}/{action}")
         async def close_event(
-            request: Request, event_id: str, action: str, note: str = Form("")
+            request: Request,
+            event_id: str,
+            action: str,
+            note: str = Form(""),
+            tags: str = Form(""),
         ) -> Response:
             """Close an event or retract it by posting a new event that refers back to it."""
             if action not in CLOSERS or not ULID.fullmatch(event_id):
@@ -1395,6 +1405,8 @@ def create_web_app(
             event: dict[str, Any] = {"refs": [{"rel": CLOSERS[action], "id": event_id}]}
             if action == "close" and note.strip():  # the title is inherited; the note says why
                 event["body"] = note.strip()[:1000]
+            if action == "close" and closing_tags(tags):
+                event["tags"] = closing_tags(tags)
             sent = await send_event(request, who["slug"], event)
             if isinstance(sent, Response):
                 return sent
@@ -1691,6 +1703,16 @@ def create_web_app(
         return again.status == 200 and isinstance(again.body, dict) and closes(again.body["events"])
 
     return app
+
+
+def closing_tags(text: str) -> list[str]:
+    """Tags typed on a Close form: split on commas and spaces, lowercase, no `todo`, at most 10."""
+    seen: list[str] = []
+    for part in text.replace(",", " ").lower().split():
+        part = part.lstrip("#")
+        if part and part != "todo" and part not in seen:
+            seen.append(part)
+    return seen[:10]
 
 
 def held_write_token() -> str:
