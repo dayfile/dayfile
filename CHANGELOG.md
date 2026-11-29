@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.3
 
 - Fixed a redirect loop for a signed-in visitor following a link to the site from elsewhere (the homepage link on PyPI, say): the browser gave up between `/log` and `/account`. They now see an "Open your log" button.
 - A closing event can carry tags: `tags` on `POST /events/{id}/close` and `/retract`, `--tag` on `dayfile close` and `dayfile retract`, `tags` on the assistant tools, and a Tags field next to the web Close button. `todo` is refused, since it would open a new to-do.
