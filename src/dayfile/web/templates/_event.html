@@ -22,8 +22,8 @@
   {% if e.links %}<ul>{% for l in e.links %}{% set href = l.href|safe_href %}<li>{{ l.rel }}: {% if href %}<a href="{{ href }}" rel="noopener noreferrer nofollow">{{ l.href }}</a>{% else %}{{ l.href }}{% endif %}</li>{% endfor %}</ul>{% endif %}
   {% if e.refs %}<ul>{% for r in e.refs %}<li>{{ r.rel }} <code class="ref" data-id="{{ r.id }}" tabindex="0" role="button" title="Event {{ r.id }}. Click to copy the short id, Shift-click for the full id.">{{ r.id[-6:]|lower }}</code></li>{% endfor %}</ul>{% endif %}
   <div class="meta"><span title="Source: who sent this event">source: {{ e.source.id }}{% if e.tags %}, tags:{% endif %}</span>{% for t in e.tags %}<span class="chip" title="Tag: a free label for grouping events; filter by it above">{{ t }}</span>{% endfor %}</div>
-  {% if nav_state == "account" and e.status == "open" %}
-  <div class="act"><form method="post" action="/log/event/{{ e.id }}/close"><input type="text" name="note" maxlength="1000" placeholder="Why? (optional)" aria-label="Why it is closed (optional)" autocomplete="off"><button class="ghost" type="submit">Close</button></form></div>
+  {% if (nav_state == "account" or can_close) and e.status == "open" %}
+  <div class="act"><form method="post" action="/log/event/{{ e.id }}/close"><input type="text" name="note" maxlength="1000" placeholder="Why? (optional)" aria-label="Why it is closed (optional)" autocomplete="off"><input type="text" name="tags" maxlength="200" placeholder="Tags (optional)" aria-label="Tags for the closing event (optional, separated by spaces or commas)" autocomplete="off"><button class="ghost" type="submit">Close</button></form></div>
   {% endif %}
   {% set steps = history.get(e.id) if history is defined else none %}
   {% set can_retract = nav_state == "account" and e.status not in ("retracted", "superseded") %}

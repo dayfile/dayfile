@@ -124,24 +124,34 @@ async def add_event(
 
 
 async def _refer(
-    request: Request, rel: str, event_id: str, note: str | None = None
+    request: Request,
+    rel: str,
+    event_id: str,
+    note: str | None = None,
+    tags: list[str] | None = None,
 ) -> dict[str, Any]:
     """Append an event that points at `event_id`; its title is inherited from the target."""
     event: dict[str, Any] = {"specversion": "dayfile/1", "refs": [{"rel": rel, "id": event_id}]}
     if note:
         event["body"] = note
+    if tags:
+        event["tags"] = tags
     stored = _ok(*await request("POST", "/events", [event]))
     return stored[0] if isinstance(stored, list) else stored
 
 
-async def close_todo(request: Request, event_id: str, note: str | None = None) -> dict[str, Any]:
+async def close_todo(
+    request: Request, event_id: str, note: str | None = None, tags: list[str] | None = None
+) -> dict[str, Any]:
     """Close a to-do by appending an event that completes it; `note` says why."""
-    return await _refer(request, "completes", event_id, note)
+    return await _refer(request, "completes", event_id, note, tags)
 
 
-async def retract_event(request: Request, event_id: str, note: str | None = None) -> dict[str, Any]:
+async def retract_event(
+    request: Request, event_id: str, note: str | None = None, tags: list[str] | None = None
+) -> dict[str, Any]:
     """Retract an event (or undo a close) by appending an event that retracts it."""
-    return await _refer(request, "retracts", event_id, note)
+    return await _refer(request, "retracts", event_id, note, tags)
 
 
 def build_server(request: Request) -> Any:
@@ -200,19 +210,23 @@ def build_server(request: Request) -> Any:
 
     @server.tool()
     @guarded
-    async def dayfile_close_todo(id: str, note: str | None = None) -> dict[str, Any]:
+    async def dayfile_close_todo(
+        id: str, note: str | None = None, tags: list[str] | None = None
+    ) -> dict[str, Any]:
         """Close an open to-do by id (the full id or its last 6 or more characters). Nothing is
         deleted; a closing event is appended. `note` says why it was closed and is shown with
-        the closing step."""
-        return await close_todo(request, id, note)
+        the closing step; `tags` label the closing event (not `todo`), e.g. ['reviewed']."""
+        return await close_todo(request, id, note, tags)
 
     @server.tool()
     @guarded
-    async def dayfile_retract_event(id: str, note: str | None = None) -> dict[str, Any]:
+    async def dayfile_retract_event(
+        id: str, note: str | None = None, tags: list[str] | None = None
+    ) -> dict[str, Any]:
         """Retract an event that was a mistake, by id (the full id or its last 6 or more
         characters). Nothing is deleted; a retracting event is appended. Retracting a closing
-        event reopens its target. `note` says why."""
-        return await retract_event(request, id, note)
+        event reopens its target. `note` says why; `tags` label the retracting event."""
+        return await retract_event(request, id, note, tags)
 
     return server
 

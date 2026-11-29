@@ -33,6 +33,13 @@ class Post(Protocol):
         """Return the API's answer, never raising for a network or HTTP failure."""
 
 
+class Lookup(Protocol):
+    """Reads `GET /events/{id}` for one tenant with its read token."""
+
+    def __call__(self, slug: str, token: str, event_id: str) -> ApiResult:
+        """Return the API's answer, never raising for a network or HTTP failure."""
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args: Any, **kwargs: Any) -> None:
         return None  # a redirect is an answer, not somewhere to go next
@@ -103,6 +110,35 @@ def http_post(api_url: str, base_domain: str, timeout: float = 10.0) -> Post:
             return ApiResult(status)
 
     return post
+
+
+def http_lookup(api_url: str, base_domain: str, timeout: float = 10.0) -> Lookup:
+    """Build a reader of one event by id, addressed the same fixed way as `http_fetch`."""
+    root = api_url.rstrip("/")
+    opener = urllib.request.build_opener(_NoRedirect)
+
+    def lookup(slug: str, token: str, event_id: str) -> ApiResult:
+        request = urllib.request.Request(
+            f"{root}/events/{urllib.parse.quote(event_id, safe='')}",
+            headers={
+                "Host": f"{slug}.{base_domain}",
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/json",
+            },
+        )
+        try:
+            with opener.open(request, timeout=timeout) as response:
+                status, raw = response.status, response.read(MAX_BODY + 1)
+        except urllib.error.HTTPError as e:
+            status, raw = e.code, e.read(MAX_BODY + 1)
+        except (urllib.error.URLError, OSError):
+            return ApiResult(0)
+        try:
+            return ApiResult(status, json.loads(raw[:MAX_BODY]))
+        except ValueError:
+            return ApiResult(status)
+
+    return lookup
 
 
 def http_status(api_url: str, timeout: float = 5.0) -> Callable[[], str]:

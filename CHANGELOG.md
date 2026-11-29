@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.3
 
 - Fixed a redirect loop for a signed-in visitor following a link to the site from elsewhere (the homepage link on PyPI, say): the browser gave up between `/log` and `/account`. They now see an "Open your log" button.
+- A closing event can carry tags: `tags` on `POST /events/{id}/close` and `/retract`, `--tag` on `dayfile close` and `dayfile retract`, `tags` on the assistant tools, and a Tags field next to the web Close button. `todo` is refused, since it would open a new to-do.
+- Self-hosted web view: open to-dos can be closed from the page. Give the web server a write token (`DAYFILE_WRITE_TOKEN_FILE`, or `DAYFILE_WRITE_TOKEN`) and each open to-do shows a Close button with an optional *Why?* note. Without a token the view stays read-only. See `deploy/selfhost/README.md`.
 
 ## 0.2.2
 

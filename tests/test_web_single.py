@@ -37,8 +37,23 @@ class Server:
         ok = r.headers.get("content-type", "").startswith("application/json")
         return ApiResult(r.status_code, r.json() if ok else None)
 
-    def web(self):
-        app = create_web_app(fetch=self.fetch, single_log=True, secure_cookies=False)
+    def lookup(self, slug, token, event_id):
+        r = self.api.get(f"/events/{event_id}", headers={"Authorization": f"Bearer {token}"})
+        return ApiResult(r.status_code, r.json() if r.status_code == 200 else None)
+
+    def post(self, slug, token, event):
+        r = self.api.post("/events", json=event, headers={"Authorization": f"Bearer {token}"})
+        return ApiResult(r.status_code, r.json())
+
+    def web(self, write_token=None):
+        app = create_web_app(
+            fetch=self.fetch,
+            lookup=self.lookup,
+            post=self.post,
+            write_token=write_token,
+            single_log=True,
+            secure_cookies=False,
+        )
         return TestClient(app, follow_redirects=False, base_url="http://box.lan:8001")
 
 
@@ -142,3 +157,104 @@ def test_a_signed_in_page_has_no_link_to_itself(srv):
 def test_the_footer_says_what_this_is_and_links_the_source(srv):
     page = srv.web().get("/login").text
     assert "AGPL-3.0" in page and "https://github.com/dayfile/dayfile" in page
+
+
+ORIGIN = {"Origin": "http://box.lan:8001"}
+
+
+def add_todo(srv, title="Review the deploy"):
+    r = srv.api.post(
+        "/events",
+        json={"title": title, "tags": ["todo"]},
+        headers={"Authorization": f"Bearer {srv.write}"},
+    )
+    return r.json()["id"]
+
+
+def status_of(srv, event_id):
+    r = srv.api.get(f"/events/{event_id}", headers={"Authorization": f"Bearer {srv.read}"})
+    return r.json()["status"]
+
+
+def test_without_a_write_token_the_page_has_no_close_button(srv):
+    add_todo(srv)
+    web = srv.web()
+    sign_in(srv, web)
+    assert "/close" not in web.get("/log").text
+
+
+def test_with_a_write_token_an_open_todo_can_be_closed_from_the_page(srv):
+    todo = add_todo(srv)
+    web = srv.web(write_token=srv.write)
+    sign_in(srv, web)
+    assert f"/log/event/{todo}/close" in web.get("/log").text
+    r = web.post(f"/log/event/{todo}/close", data={"note": "reviewed"}, headers=ORIGIN)
+    assert r.status_code == 303 and r.headers["location"] == "/log"
+    assert status_of(srv, todo) == "closed"
+    assert "reviewed" in web.get("/log").text
+
+
+def test_closing_can_carry_tags_and_never_todo(srv):
+    todo = add_todo(srv)
+    web = srv.web(write_token=srv.write)
+    sign_in(srv, web)
+    web.post(
+        f"/log/event/{todo}/close", data={"tags": "#Reviewed, deploy todo reviewed"}, headers=ORIGIN
+    )
+    r = srv.api.get(
+        "/events", params={"tag": "reviewed"}, headers={"Authorization": f"Bearer {srv.read}"}
+    )
+    assert [e["tags"] for e in r.json()["events"]] == [["reviewed", "deploy"]]
+    assert status_of(srv, todo) == "closed"
+
+
+def test_only_a_signed_in_viewer_can_close(srv):
+    todo = add_todo(srv)
+    web = srv.web(write_token=srv.write)
+    r = web.post(f"/log/event/{todo}/close", headers=ORIGIN)
+    assert r.status_code == 303 and r.headers["location"] == "/login"
+    assert status_of(srv, todo) == "open"
+
+
+def test_a_close_from_another_site_is_refused(srv):
+    todo = add_todo(srv)
+    web = srv.web(write_token=srv.write)
+    sign_in(srv, web)
+    r = web.post(f"/log/event/{todo}/close", headers={"Origin": "https://evil.test"})
+    assert r.status_code == 403
+    assert status_of(srv, todo) == "open"
+
+
+def test_retract_is_not_offered_and_a_closed_todo_is_not_closed_twice(srv):
+    todo = add_todo(srv)
+    web = srv.web(write_token=srv.write)
+    sign_in(srv, web)
+    assert web.post(f"/log/event/{todo}/retract", headers=ORIGIN).status_code == 404
+    web.post(f"/log/event/{todo}/close", headers=ORIGIN)
+    again = web.post(f"/log/event/{todo}/close", headers=ORIGIN)
+    assert "not+open" in again.headers["location"]
+
+
+def test_an_event_the_viewer_cannot_read_is_not_closed(srv, tmp_path):
+    conn = connect(tmp_path / "log.db")
+    try:
+        wide = create_token(conn, ["self", "family"], write_sources=["t"]).value
+    finally:
+        conn.close()
+    hidden = srv.api.post(
+        "/events",
+        json={"title": "Family only", "tags": ["todo"], "audience": ["family"]},
+        headers={"Authorization": f"Bearer {wide}"},
+    ).json()["id"]
+    web = srv.web(write_token=wide)
+    sign_in(srv, web)  # the viewer's read token covers only "self"
+    r = web.post(f"/log/event/{hidden}/close", headers=ORIGIN)
+    assert "could+not+be+found" in r.headers["location"]
+    assert (
+        srv.api.get(
+            f"/events/{hidden}", headers={"Authorization": f"Bearer {srv.read}"}
+        ).status_code
+        == 404
+    )
+    web_missing = web.post("/log/event/01JC8Z4Q7M2X9K3T5W6P8R0009/close", headers=ORIGIN)
+    assert "could+not+be+found" in web_missing.headers["location"]

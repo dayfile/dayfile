@@ -883,6 +883,21 @@ def test_close_with_a_reason_saves_it_and_history_shows_it(live, db, core):
     assert "Booked for Friday." in page
 
 
+def test_closing_from_the_hosted_page_can_tag_the_closing_event(live, db, core):
+    web, _ = live
+    web.app.state.fetch = lambda slug, token, params: live[1](slug, token, params)
+    with_log(web, db)
+    web.post("/log/post", data={"title": "Dentist", "tags": "todo"}, headers=POST)
+    web.get("/log")
+    original = re.search(r"/log/event/([0-9A-Z]{26})/close", web.get("/log?fresh=1").text).group(1)
+    assert 'name="tags"' in web.get("/log?fresh=1").text
+    r = web.post(f"/log/event/{original}/close", data={"tags": "Booked, todo"}, headers=POST)
+    assert r.status_code == 303
+    web.get("/log")
+    page = web.get("/log?fresh=1&tag=booked").text
+    assert "booked" in page
+
+
 def test_history_shows_the_chain_and_undoing_steps_changes_the_status(live, db, core):
     web, _ = live
     app_fetch = web.app.state
