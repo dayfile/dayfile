@@ -30,7 +30,7 @@ from dayfile.icons import ICONS, STATIC
 from dayfile.ratelimit import Window
 from dayfile.tenancy import SLUG
 from dayfile.web import demo as sample
-from dayfile.web import oauth, present, uptimerobot
+from dayfile.web import oauth, present, pwa, uptimerobot
 from dayfile.web.accounts import control as control_mod
 from dayfile.web.accounts import grants, store
 from dayfile.web.accounts.github import GitHubError, GitHubOAuth
@@ -50,7 +50,8 @@ from dayfile.web.history import INTERVAL, StatusHistory
 HERE = Path(__file__).parent
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
-    "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; "
+    "worker-src 'self'; manifest-src 'self'"
 )
 SESSION_SECONDS = 8 * 3600
 VIEWER_NOTE = "dashboard viewer"  # short-lived tokens the dashboard makes for the log viewer
@@ -242,7 +243,7 @@ def create_web_app(
     # Static files are cached for a week, so the page links carry a hash of the file they name.
     templates.env.globals["asset_v"] = {
         name: hashlib.sha256((HERE / "static" / name).read_bytes()).hexdigest()[:10]
-        for name in ("site.css", "log.js", "tokens.js", "settings.js", "copy-id.js")
+        for name in ("site.css", "log.js", "tokens.js", "settings.js", "copy-id.js", "pwa.js")
     }
     open_signup = (signup or os.environ.get("DAYFILE_SIGNUP", "invite")) == "open"
     templates.env.globals["open_signup"] = open_signup  # else an invite code is needed
@@ -436,6 +437,42 @@ def create_web_app(
 
     for path, (name, media_type) in ICONS.items():
         icon_route(path, name, media_type)
+
+    # --- installable app (M18) ------------------------------------------------------
+    app_manifest = json.dumps(pwa.manifest(share=accounts_on), indent=1)
+    offline_page = templates.get_template("offline.html").render(
+        asset_v=templates.env.globals["asset_v"]
+    )
+    precache = [
+        "/offline",
+        f"/static/site.css?v={templates.env.globals['asset_v']['site.css']}",
+        f"/static/pwa.js?v={templates.env.globals['asset_v']['pwa.js']}",
+        "/static/fonts/source-sans-3-variable-latin.woff2",
+        "/favicon.svg",
+        "/icon-192.png",
+    ]
+    worker_js = pwa.worker(precache)
+
+    @app.api_route("/manifest.webmanifest", methods=["GET", "HEAD"], include_in_schema=False)
+    async def web_manifest() -> Response:
+        """The web app manifest that makes the site installable."""
+        return Response(
+            app_manifest,
+            media_type="application/manifest+json",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    @app.api_route("/sw.js", methods=["GET", "HEAD"], include_in_schema=False)
+    async def service_worker() -> Response:
+        """The service worker, from the root so its scope is the whole site."""
+        return Response(
+            worker_js, media_type="text/javascript", headers={"Cache-Control": "no-cache"}
+        )
+
+    @app.api_route("/offline", methods=["GET", "HEAD"], include_in_schema=False)
+    async def offline() -> HTMLResponse:
+        """What the installed app shows with no connection; the same for every visitor."""
+        return HTMLResponse(offline_page, headers={"Cache-Control": "public, max-age=86400"})
 
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
@@ -653,7 +690,7 @@ def create_web_app(
                 return done(message(request, 403, "Can't sign in", "This account can't sign in."))
             raw, known = started
             back = request.cookies.get(return_cookie, "")
-            after = back if oauth.RETURN.fullmatch(back) else "/account"
+            after = back if returnable(back) else "/account"
             response = page(request, "signed_in.html", next=after if known else "/signup")
             if known:
                 response.delete_cookie(return_cookie, **lax_flags)
@@ -711,7 +748,7 @@ def create_web_app(
             except store.AccountExists:
                 return RedirectResponse("/login", status_code=303)
             back = request.cookies.get(return_cookie, "")
-            after = back if oauth.RETURN.fullmatch(back) else "/account"
+            after = back if returnable(back) else "/account"
             return session_response(RedirectResponse(after, status_code=303), raw)
 
         if control is not None:
@@ -984,6 +1021,11 @@ def create_web_app(
                 await run_in_threadpool(
                     with_db, lambda c: store.set_email(c, who["account_id"], email, clock())
                 )
+            back = request.cookies.get(return_cookie, "")
+            if pwa.RETURN.fullmatch(back):  # a share that arrived before the log had a name
+                response = RedirectResponse(back, status_code=303)
+                response.delete_cookie(return_cookie, **lax_flags)
+                return response
             return RedirectResponse("/account", status_code=303)
 
         @app.post("/account/rename")
@@ -1334,14 +1376,23 @@ def create_web_app(
             return result, token
 
         @app.api_route("/log/post", methods=["GET", "HEAD"], response_class=HTMLResponse)
-        async def post_form(request: Request) -> Response:
-            """The page for writing a new event."""
+        async def post_form(
+            request: Request, title: str = "", text: str = "", url: str = ""
+        ) -> Response:
+            """The page for writing a new event, filled in when it is a share target (M18).
+
+            A GET never writes: a share only fills the form, and the person taps Post.
+            """
             who = await owner(request)
-            if isinstance(who, Response):
-                return who
-            if not who["slug"]:
-                return RedirectResponse("/account", status_code=303)
-            return page(request, "post.html", form={}, error="", **nav(who, "log"))
+            if isinstance(who, Response) or not who["slug"]:
+                # Signed out, or no log yet: come back to the filled form after sign-in or naming.
+                away = who if isinstance(who, Response) else RedirectResponse("/account", 303)
+                back = pwa.share_return(title, text, url)
+                if back:
+                    away.set_cookie(return_cookie, back, max_age=600, **lax_flags)
+                return away
+            form = pwa.shared(title, text, url) if title or text or url else {}
+            return page(request, "post.html", form=form, error="", **nav(who, "log"))
 
         @app.post("/log/post")
         async def log_post(
@@ -1703,6 +1754,11 @@ def create_web_app(
         return again.status == 200 and isinstance(again.body, dict) and closes(again.body["events"])
 
     return app
+
+
+def returnable(back: str) -> bool:
+    """Whether a remembered address may be the place to land after sign-in."""
+    return bool(oauth.RETURN.fullmatch(back) or pwa.RETURN.fullmatch(back))
 
 
 def closing_tags(text: str) -> list[str]:

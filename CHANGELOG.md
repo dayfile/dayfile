@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The web app can be installed as an app (M18): a manifest with regular and maskable icons, a service worker that stores only public files (never a page that depends on your session) and an offline page. On the hosted site it is an Android share target: sharing a page or a podcast episode to dayfile opens the post form filled in, and nothing is saved until you tap Post. A share made while signed out, or before the log has a name, comes back to the filled form afterwards.
+
 ## 0.2.5
 
 - A tag on a closing event now finds the to-do it closed: close with the tag `reviewed` and `tag=reviewed` (in the web view, the API and feeds) lists that to-do. Retracting the close, or a closing event the reader cannot read, does not count.
