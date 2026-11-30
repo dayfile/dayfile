@@ -43,7 +43,7 @@ DAYFILE_WRITE_TOKEN_FILE=~/.config/dayfile/web-write-token DAYFILE_SINGLE_LOG=1 
   DAYFILE_API_URL=http://127.0.0.1:8000 uvicorn dayfile.web:app --port 8001
 ```
 
-Open to-dos then show a Close button with an optional *Why?* note. (`DAYFILE_WRITE_TOKEN` works too, but a file keeps
+Open to-dos then show a Close button with an optional note and tags (separate tags with commas). (`DAYFILE_WRITE_TOKEN` works too, but a file keeps
 the token out of the process list.) Posting new events and retracting stay in the CLI and API.
 
 Both servers listen only on this machine (127.0.0.1). To use the web view from another computer, put an HTTPS proxy

@@ -4,7 +4,7 @@
 {% block main %}
 <div class="bar">
   <h1>{{ "Log" if single_log else slug }}</h1>
-  {% if nav_state == "account" %}<a class="button" id="post-open" href="/log/post">Post</a>{% else %}<form method="post" action="/logout"><button class="ghost" type="submit">Sign out</button></form>{% endif %}
+  {% if nav_state == "account" %}<a class="button" id="post-open" href="/log/post">Post</a>{% else %}<form method="post" action="/logout"><button class="ghost" type="submit">{% if single_log %}Forget token{% else %}Sign out{% endif %}</button></form>{% endif %}
 </div>
 {% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
 {% if capacity == "full" %}<div class="notice error" role="alert"><strong>This log is full</strong>, so new events are refused. Reading and downloading still work. <a href="/account/settings">Download it and start a fresh log</a>, or write to <a href="mailto:team@dayfile.app">team@dayfile.app</a> for more room.</div>
