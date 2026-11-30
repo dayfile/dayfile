@@ -106,13 +106,15 @@ def test_the_bare_address_goes_to_sign_in_then_to_the_log(srv):
 def test_sign_in_asks_only_for_a_token(srv):
     page = srv.web().get("/login").text
     assert 'name="token"' in page and 'name="slug"' not in page and "username" not in page.lower()
+    assert "<title>Open your log" in page and "<h1>Open your log</h1>" in page
+    assert "Sign in" not in page and "sign out" not in page.lower()  # it only opens the log
 
 
 def test_the_log_shows_events_and_offers_sign_out_not_posting(srv):
     web = srv.web()
     sign_in(srv, web)
     page = web.get("/log").text
-    assert "Nightly backup finished" in page and "Sign out" in page
+    assert "Nightly backup finished" in page and "Forget token" in page and "Sign out" not in page
     assert 'href="/log/post"' not in page and "/account" not in page
     assert web.get("/log/new?after=0&released=2026-01-01T00:00:00Z").status_code == 200
 
@@ -206,6 +208,8 @@ def test_closing_can_carry_tags_and_never_todo(srv):
     )
     assert [e["tags"] for e in r.json()["events"]] == [["reviewed", "deploy"]]
     assert status_of(srv, todo) == "closed"
+    page = web.get("/log?fresh=1").text  # History lists the closing step with its tags
+    assert 'title="Tag on this step">reviewed<' in page and ">deploy<" in page
 
 
 def test_only_a_signed_in_viewer_can_close(srv):

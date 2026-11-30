@@ -492,7 +492,7 @@ def create_web_app(
             404: (401, mismatch),
             403: (
                 403,
-                "That token can't read this log. Sign in with a read token; a write token "
+                "That token can't read this log. Use a read token; a write token "
                 "can only post events.",
             ),
             429: (429, "This log is being read too fast. Slow down and try again shortly."),
