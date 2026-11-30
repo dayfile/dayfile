@@ -206,10 +206,22 @@ def test_closing_can_carry_tags_and_never_todo(srv):
     r = srv.api.get(
         "/events", params={"tag": "reviewed"}, headers={"Authorization": f"Bearer {srv.read}"}
     )
-    assert [e["tags"] for e in r.json()["events"]] == [["reviewed", "deploy"]]
+    closers = [e for e in r.json()["events"] if e.get("refs")]
+    assert [e["tags"] for e in closers] == [["reviewed", "deploy"]]
     assert status_of(srv, todo) == "closed"
     page = web.get("/log?fresh=1").text  # History lists the closing step with its tags
     assert 'title="Tag on this step">reviewed<' in page and ">deploy<" in page
+
+
+def test_filtering_by_a_closing_tag_shows_the_closed_todo(srv):
+    todo = add_todo(srv, "Review the deploy")
+    other = add_todo(srv, "Renew the domain")
+    web = srv.web(write_token=srv.write)
+    sign_in(srv, web)
+    web.post(f"/log/event/{todo}/close", data={"tags": "reviewed"}, headers=ORIGIN)
+    page = web.get("/log?tag=reviewed&fresh=1").text
+    assert "Review the deploy" in page and "Renew the domain" not in page
+    assert other and "closed" in page
 
 
 def test_only_a_signed_in_viewer_can_close(srv):

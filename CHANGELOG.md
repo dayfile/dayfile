@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A tag on a closing event now finds the to-do it closed: close with the tag `reviewed` and `tag=reviewed` (in the web view, the API and feeds) lists that to-do. Retracting the close, or a closing event the reader cannot read, does not count.
+
 ## 0.2.4
 
 - Web view: the Close form now says "Note" (not "Why?") and its Tags box says to separate tags with commas; a closing step's tags show under History.

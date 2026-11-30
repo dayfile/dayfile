@@ -71,7 +71,7 @@ Databases created by an earlier schema are upgraded when opened: `PRAGMA user_ve
 
 | Param | Meaning |
 |---|---|
-| `tag=a&tag=b` | events having all listed tags (`tag_any=` for any) |
+| `tag=a&tag=b` | events having all listed tags (`tag_any=` for any). An event also has a tag that a live `completes` event closing it carries, if the caller can read that closing event: closing a to-do with the tag `reviewed` makes `tag=reviewed` find the to-do (and the closing event); retracting the close takes it away again |
 | `status=open` | filter on derived state (`open`, `closed`, `superseded`, `retracted`, `none`), repeatable. Default is `open`, `closed` and `none`: retracted and superseded events are hidden unless asked for |
 | `within=7d` | `visible_at` in the last N (units `m`, `h`, `d`) |
 | `since_seq=N` | events after log position N; `0` starts from the beginning |
