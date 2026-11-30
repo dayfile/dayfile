@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.5
 
 - A tag on a closing event now finds the to-do it closed: close with the tag `reviewed` and `tag=reviewed` (in the web view, the API and feeds) lists that to-do. Retracting the close, or a closing event the reader cannot read, does not count.
 
