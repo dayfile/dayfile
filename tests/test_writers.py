@@ -316,7 +316,61 @@ def test_a_closing_event_carries_tags_but_never_todo(client, conn):
     assert r.status_code == 201 and r.json()["tags"] == ["reviewed", "deploy"]
     read = create_token(conn, ["self"])
     tagged = client.get("/events", params={"tag": "reviewed"}, headers=bearer(read)).json()
-    assert [e["id"] for e in tagged["events"]] == [r.json()["id"]]
+    assert {e["id"] for e in tagged["events"]} == {todo["id"], r.json()["id"]}
+
+
+def _closed_with(client, conn, tags, *, labels=("self",)):
+    t = create_token(conn, list(labels), write_sources=["adapter:phone"])
+    todo = _open_todo(client, t)
+    closing = client.post(
+        f"/events/{todo['id']}/close", json={"tags": tags}, headers=bearer(t)
+    ).json()
+    return t, todo, closing
+
+
+def _ids(client, token, **params):
+    r = client.get("/events", params=params, headers=bearer(token)).json()
+    return {e["id"] for e in r["events"]}
+
+
+def test_a_tag_on_the_closing_event_finds_the_closed_todo(client, conn):
+    _, todo, closing = _closed_with(client, conn, ["reviewed", "deploy"])
+    read = create_token(conn, ["self"])
+    assert _ids(client, read, tag="reviewed") == {todo["id"], closing["id"]}
+    assert _ids(client, read, tag_any=["nope", "reviewed"]) == {todo["id"], closing["id"]}
+    assert _ids(client, read, tag=["reviewed", "deploy"]) == {todo["id"], closing["id"]}
+    assert _ids(client, read, tag="nope") == set()
+    # the to-do's own tag still counts, and mixes with a closing tag
+    assert _ids(client, read, tag=["todo", "reviewed"]) == {todo["id"]}
+
+
+def test_a_retracted_closing_event_no_longer_tags_the_todo(client, conn):
+    t, todo, closing = _closed_with(client, conn, ["reviewed"])
+    read = create_token(conn, ["self"])
+    assert todo["id"] in _ids(client, read, tag="reviewed")
+    assert client.post(f"/events/{closing['id']}/retract", headers=bearer(t)).status_code == 201
+    assert todo["id"] not in _ids(client, read, tag="reviewed")
+
+
+def test_a_closing_tag_is_not_visible_to_someone_who_cannot_read_the_closing_event(client, conn):
+    # same source, so the close counts, but the closing event is for "family" only
+    t = create_token(conn, ["self", "family"], write_sources=["adapter:phone"])
+    todo = _open_todo(client, t)
+    r = client.post(
+        "/events",
+        json={
+            "refs": [{"rel": "completes", "id": todo["id"]}],
+            "tags": ["secret-note"],
+            "audience": ["family"],
+            "title": "x",
+        },
+        headers=bearer(t),
+    )
+    assert r.status_code == 201
+    self_only = create_token(conn, ["self"])
+    family = create_token(conn, ["family", "self"])
+    assert todo["id"] not in _ids(client, self_only, tag="secret-note")
+    assert todo["id"] in _ids(client, family, tag="secret-note")
 
 
 def test_close_endpoint_refuses_anything_but_a_title_a_body_and_tags(client, conn):

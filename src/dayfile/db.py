@@ -171,7 +171,9 @@ def refresh_live_edges(conn: sqlite3.Connection, now: str) -> None:
     retraction restores the original. In a retraction cycle the earliest event (lowest seq)
     wins. Call this before using STATE_CASE or STATE_CONDITIONS on the connection.
     """
-    conn.execute("CREATE TEMP TABLE IF NOT EXISTS live_edges (target_id TEXT, rel TEXT)")
+    conn.execute(
+        "CREATE TEMP TABLE IF NOT EXISTS live_edges (target_id TEXT, rel TEXT, ref_seq INTEGER)"
+    )
     conn.execute("DELETE FROM temp.live_edges")
     edges = conn.execute(
         "SELECT target_id, rel, ref_id, ref_seq FROM lifecycle_edges WHERE ref_visible_at <= ?",
@@ -193,8 +195,8 @@ def refresh_live_edges(conn: sqlite3.Connection, now: str) -> None:
         return memo[node]
 
     conn.executemany(
-        "INSERT INTO temp.live_edges (target_id, rel) VALUES (?, ?)",
-        [(e["target_id"], e["rel"]) for e in edges if live(e["ref_id"], frozenset())],
+        "INSERT INTO temp.live_edges (target_id, rel, ref_seq) VALUES (?, ?, ?)",
+        [(e["target_id"], e["rel"], e["ref_seq"]) for e in edges if live(e["ref_id"], frozenset())],
     )
 
 
@@ -269,17 +271,20 @@ def query_events(
         where.append(f"e.visible_at >= {bind(minus(now, q.within_seconds))}")
     if q.event_id is None and ADMIN_TAG not in q.tags and ADMIN_TAG not in q.tag_any:
         where.append(f"NOT {_tagged(bind(ADMIN_TAG))}")  # housekeeping, shown on request
-    if q.tags:
-        tags = sorted(set(q.tags))
-        where.append(
-            "(SELECT count(*) FROM event_tags t WHERE t.seq = e.seq"
-            f" AND t.tag IN ({bind_all(tags)})) = {bind(len(tags))}"
+
+    def has_tag(marker: str) -> str:
+        """The event carries the tag, or a live closing event the caller can read does."""
+        return (
+            f"(EXISTS (SELECT 1 FROM event_tags t WHERE t.seq = e.seq AND t.tag = {marker})"
+            " OR EXISTS (SELECT 1 FROM temp.live_edges l JOIN event_tags ct ON ct.seq = l.ref_seq"
+            f" WHERE l.target_id = e.id AND l.rel = 'completes' AND ct.tag = {marker}"
+            " AND EXISTS (SELECT 1 FROM event_audience ca WHERE ca.seq = l.ref_seq"
+            f" AND ca.label IN ({bind_all(sorted(labels))}))))"
         )
+
+    where.extend(has_tag(bind(t)) for t in sorted(set(q.tags)))
     if q.tag_any:
-        where.append(
-            "EXISTS (SELECT 1 FROM event_tags t WHERE t.seq = e.seq"
-            f" AND t.tag IN ({bind_all(q.tag_any)}))"
-        )
+        where.append("(" + " OR ".join(has_tag(bind(t)) for t in q.tag_any) + ")")
     if q.event_id is not None:
         where.append(f"e.id = {bind(q.event_id)}")
     wanted = q.statuses or (list(STATE_CONDITIONS) if q.event_id else DEFAULT_STATUSES)
