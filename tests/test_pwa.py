@@ -147,8 +147,16 @@ def test_the_worker_version_follows_the_files_it_caches(web):
     assert again["VERSION"] == consts["VERSION"]
 
 
+def test_a_changed_offline_page_makes_a_new_worker_version():
+    from dayfile.web import pwa
+
+    precache = ["/offline", "/static/site.css?v=1"]
+    assert pwa.worker(precache, "old words") != pwa.worker(precache, "new words")
+
+
 def test_the_offline_page_is_public_and_says_what_happened(web):
     r = web.get("/offline")
-    assert r.status_code == 200 and "needs a connection" in r.text
+    assert r.status_code == 200 and "Can't reach dayfile" in r.text
+    assert "offline, or dayfile isn't answering" in r.text and 'href="/log">Try again' in r.text
     assert r.headers["cache-control"] == "public, max-age=86400"
     assert "vary" not in r.headers or "cookie" not in r.headers["vary"].lower()

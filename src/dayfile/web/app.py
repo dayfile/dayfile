@@ -451,7 +451,7 @@ def create_web_app(
         "/favicon.svg",
         "/icon-192.png",
     ]
-    worker_js = pwa.worker(precache)
+    worker_js = pwa.worker(precache, offline_page)
 
     @app.api_route("/manifest.webmanifest", methods=["GET", "HEAD"], include_in_schema=False)
     async def web_manifest() -> Response:

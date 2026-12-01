@@ -49,9 +49,9 @@ def manifest(share: bool) -> dict[str, object]:
     return doc
 
 
-def worker(precache: list[str]) -> str:
-    """The service worker source, versioned by what it precaches."""
-    version = hashlib.sha256(json.dumps(precache).encode()).hexdigest()[:12]
+def worker(precache: list[str], offline_page: str) -> str:
+    """The service worker source, versioned by what it precaches and the offline page's text."""
+    version = hashlib.sha256(json.dumps([precache, offline_page]).encode()).hexdigest()[:12]
     return (
         WORKER.read_text()
         .replace('"__VERSION__"', json.dumps(version))
