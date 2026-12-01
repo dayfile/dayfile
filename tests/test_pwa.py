@@ -66,7 +66,10 @@ def test_every_manifest_icon_resolves_with_its_stated_size_and_type(web):
             assert icon["sizes"] == f"{w}x{h}"
         purposes.add(icon.get("purpose", "any"))
     sizes = {i["sizes"] for i in doc["icons"]}
-    assert {"192x192", "512x512"} <= sizes and purposes == {"any", "maskable"}
+    assert {"192x192", "512x512", "1024x1024"} <= sizes and purposes == {"any", "maskable"}
+    maskable = {i["sizes"] for i in doc["icons"] if i.get("purpose") == "maskable"}
+    assert "1024x1024" in maskable
+    assert all(i["type"] == "image/png" for i in doc["icons"])  # no SVG: not every Android uses it
 
 
 def test_the_share_target_is_declared_only_where_posting_exists(web, hosted, single):

@@ -10,4 +10,6 @@ ICONS = {
     "/icon-64.png": ("icon-64.png", "image/png"),
     "/icon-192.png": ("icon-192.png", "image/png"),
     "/icon-maskable-512.png": ("icon-maskable-512.png", "image/png"),
+    "/icon-1024.png": ("icon-1024.png", "image/png"),
+    "/icon-maskable-1024.png": ("icon-maskable-1024.png", "image/png"),
 }

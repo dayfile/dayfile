@@ -28,16 +28,22 @@ def manifest(share: bool) -> dict[str, object]:
         "display": "standalone",
         "theme_color": THEME,
         "background_color": BACKGROUND,
+        # PNGs only, up to 1024 px: a launcher or splash screen drawn larger than the biggest
+        # icon looked fuzzy on a phone (Galaxy S21), and an SVG is not used by every Android.
         "icons": [
-            {"src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml"},
-            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
-            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
-            {
-                "src": "/icon-maskable-512.png",
-                "sizes": "512x512",
-                "type": "image/png",
-                "purpose": "maskable",
-            },
+            *(
+                {"src": f"/icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"}
+                for n in (192, 512, 1024)
+            ),
+            *(
+                {
+                    "src": f"/icon-maskable-{n}.png",
+                    "sizes": f"{n}x{n}",
+                    "type": "image/png",
+                    "purpose": "maskable",
+                }
+                for n in (512, 1024)
+            ),
         ],
     }
     if share:
