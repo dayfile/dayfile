@@ -260,6 +260,8 @@ def create_web_app(
         prefix + "dayfile-post",
         prefix + "dayfile-return",
     )
+    # One short-lived write token per source the page posts as: the browser, or the installed app.
+    post_cookies = {"web": post_cookie, "pwa": prefix + "dayfile-post-pwa"}
     cookie_flags = {"path": "/", "secure": secure_cookies, "httponly": True, "samesite": "strict"}
     lax_flags = {**cookie_flags, "samesite": "lax"}  # sign-in returns from GitHub, a cross-site hop
 
@@ -317,7 +319,8 @@ def create_web_app(
 
     def signed_out(response: Response) -> Response:
         response.delete_cookie(cookie, **cookie_flags)
-        response.delete_cookie(post_cookie, **cookie_flags)
+        for name in post_cookies.values():
+            response.delete_cookie(name, **cookie_flags)
         return response
 
     @app.exception_handler(HTTPException)
@@ -1350,10 +1353,10 @@ def create_web_app(
             return await viewer_redirect(request, who)
 
         async def send_event(
-            request: Request, slug: str, event: dict[str, Any]
+            request: Request, slug: str, event: dict[str, Any], source: str = "web"
         ) -> tuple[ApiResult, str] | Response:
-            """Write one event as this session, with a short-lived `web` write token in a cookie."""
-            held = request.cookies.get(post_cookie, "")
+            """Write one event as this session, with a short-lived write token for `source`."""
+            held = request.cookies.get(post_cookies[source], "")
             token = held.partition(":")[2] if held.partition(":")[0] == slug else ""
             minted = False
             for _ in range(2):
@@ -1361,7 +1364,7 @@ def create_web_app(
                     spec = {
                         "kind": "write",
                         "labels": ["self"],
-                        "write_source": "web",
+                        "write_source": source,
                         "expires_in": 3600,
                         "note": VIEWER_NOTE,
                     }
@@ -1400,6 +1403,7 @@ def create_web_app(
             title: str = Form(""),
             body: str = Form(""),
             tags: str = Form(""),
+            via: str = Form(""),
         ) -> Response:
             """Post an event from the log page, with a short-lived write token for this session."""
             if not same_origin(request):
@@ -1422,7 +1426,8 @@ def create_web_app(
                 event["tags"] = names[:20]
             if not event["title"]:
                 return again(400, "Give it a title.")
-            sent = await send_event(request, slug, event)
+            source = posting_source(via)
+            sent = await send_event(request, slug, event, source)
             if isinstance(sent, Response):
                 return sent
             result, token = sent
@@ -1432,7 +1437,9 @@ def create_web_app(
                     api_error(result, "The event could not be posted."),
                 )
             response = RedirectResponse("/log", status_code=303)
-            response.set_cookie(post_cookie, f"{slug}:{token}", max_age=3600, **cookie_flags)
+            response.set_cookie(
+                post_cookies[source], f"{slug}:{token}", max_age=3600, **cookie_flags
+            )
             return response
 
         @app.post("/log/event/{event_id}/{action}")
@@ -1442,6 +1449,7 @@ def create_web_app(
             action: str,
             note: str = Form(""),
             tags: str = Form(""),
+            via: str = Form(""),
         ) -> Response:
             """Close an event or retract it by posting a new event that refers back to it."""
             if action not in CLOSERS or not ULID.fullmatch(event_id):
@@ -1458,7 +1466,8 @@ def create_web_app(
                 event["body"] = note.strip()[:1000]
             if action == "close" and closing_tags(tags):
                 event["tags"] = closing_tags(tags)
-            sent = await send_event(request, who["slug"], event)
+            source = posting_source(via)
+            sent = await send_event(request, who["slug"], event, source)
             if isinstance(sent, Response):
                 return sent
             result, token = sent
@@ -1466,7 +1475,9 @@ def create_web_app(
                 shown = api_error(result, "That could not be saved.")
                 return RedirectResponse("/log?" + urlencode({"error": shown}), 303)
             response = RedirectResponse("/log", status_code=303)
-            response.set_cookie(post_cookie, f"{who['slug']}:{token}", max_age=3600, **cookie_flags)
+            response.set_cookie(
+                post_cookies[source], f"{who['slug']}:{token}", max_age=3600, **cookie_flags
+            )
             return response
 
         @app.post("/account/export")
@@ -1517,7 +1528,7 @@ def create_web_app(
                 shown = "Your log could not be reset. Try again in a minute."
                 return RedirectResponse("/account/settings?" + urlencode({"error": shown}), 303)
             response = RedirectResponse("/log", status_code=303)
-            for name in (cookie, post_cookie):  # their tokens died with the old log
+            for name in (cookie, *post_cookies.values()):  # their tokens died with the old log
                 response.delete_cookie(name, **cookie_flags)
             return response
 
@@ -1555,7 +1566,7 @@ def create_web_app(
                 with_db, lambda c: store.delete_account(c, who["account_id"], clock())
             )
             response = page(request, "deleted.html", slug=slug or "")
-            for name in (session_cookie, cookie, post_cookie):
+            for name in (session_cookie, cookie, *post_cookies.values()):
                 response.delete_cookie(
                     name, **(lax_flags if name == session_cookie else cookie_flags)
                 )
@@ -1574,7 +1585,8 @@ def create_web_app(
             response = RedirectResponse("/", status_code=303)
             response.delete_cookie(session_cookie, **lax_flags)
             response.delete_cookie(cookie, **cookie_flags)  # the log viewer's token as well
-            response.delete_cookie(post_cookie, **cookie_flags)
+            for name in post_cookies.values():
+                response.delete_cookie(name, **cookie_flags)
             return response
 
     # --- the log viewer -------------------------------------------------------------
@@ -1754,6 +1766,11 @@ def create_web_app(
         return again.status == 200 and isinstance(again.body, dict) and closes(again.body["events"])
 
     return app
+
+
+def posting_source(via: str) -> str:
+    """The source a page post is written as: `pwa` from the installed app, else `web`."""
+    return "pwa" if via == "pwa" else "web"
 
 
 def returnable(back: str) -> bool:

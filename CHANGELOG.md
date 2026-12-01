@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Posts and closes made in the installed app now show `source: pwa` instead of `web`, so the log says where they came from.
 - The web app can be installed as an app (M18): a manifest with regular and maskable icons, a service worker that stores only public files (never a page that depends on your session) and an offline page. On the hosted site it is an Android share target: sharing a page or a podcast episode to dayfile opens the post form filled in, and nothing is saved until you tap Post. A share made while signed out, or before the log has a name, comes back to the filled form afterwards.
 
 ## 0.2.5

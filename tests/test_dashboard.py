@@ -782,6 +782,49 @@ def test_naming_a_log_without_a_pending_share_goes_to_the_account(posting, db):
     assert r.headers["location"] == "/account"
 
 
+def test_a_post_from_the_installed_app_has_the_source_pwa(posting, db, core):
+    with_log(posting, db)
+    posting.post("/log/post", data={"title": "from the browser"}, headers=POST)
+    web_token = token_from_cookie(posting)
+    posting.post("/log/post", data={"title": "from the app", "via": "pwa"}, headers=POST)
+    posting.post("/log/post", data={"title": "unknown via", "via": "fridge"}, headers=POST)
+    by_title = {e["title"]: e["source"]["id"] for e in events_of(core, posting)}
+    assert by_title == {"from the browser": "web", "from the app": "pwa", "unknown via": "web"}
+    app_token = posting.cookies.get("dayfile-post-pwa", "").partition(":")[2]
+    assert app_token and app_token != web_token and token_from_cookie(posting) == web_token
+    posting.post("/log/post", data={"title": "again", "via": "pwa"}, headers=POST)
+    assert posting.cookies.get("dayfile-post-pwa", "").partition(":")[2] == app_token  # reused
+    assert "dashboard viewer" not in posting.get("/account/tokens").text
+
+
+def test_closing_from_the_installed_app_has_the_source_pwa(posting, db, core):
+    with_log(posting, db)
+    posting.post("/log/post", data={"title": "Dentist", "tags": "todo"}, headers=POST)
+    (orig,) = [e for e in events_of(core, posting) if e["title"] == "Dentist"]
+    r = posting.post(f"/log/event/{orig['id']}/close", data={"via": "pwa"}, headers=POST)
+    assert r.status_code == 303
+    (closing,) = [e for e in events_of(core, posting) if e.get("refs")]
+    assert closing["source"]["id"] == "pwa"
+
+
+def test_signing_out_drops_the_pwa_write_token_too(posting, db):
+    with_log(posting, db)
+    posting.post("/log/post", data={"title": "x", "via": "pwa"}, headers=POST)
+    assert posting.cookies.get("dayfile-post-pwa")
+    posting.post("/logout", headers=POST)
+    assert not posting.cookies.get("dayfile-post-pwa")
+
+
+def test_the_installed_app_marks_its_log_forms():
+    from pathlib import Path
+
+    import dayfile.web
+
+    js = (Path(dayfile.web.__file__).parent / "static" / "pwa.js").read_text()
+    assert "(display-mode: standalone)" in js and "'via'" in js and "'pwa'" in js
+    assert "/log/post" in js and "/log/event/" in js
+
+
 def test_a_plain_visit_to_the_form_sets_no_return(web):
     r = web.get("/log/post")
     assert r.headers["location"] == "/login" and "dayfile-return" not in r.headers.get(
