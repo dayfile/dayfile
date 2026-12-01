@@ -708,6 +708,109 @@ def test_posting_needs_an_account_session(web):
     assert web.post("/log/post", data={"title": "x"}, headers=POST).headers["location"] == "/login"
 
 
+# --- the share target (M18): Android's share sheet opens the post form filled in ---
+
+
+def test_a_share_fills_the_form_and_writes_nothing(posting, db, core):
+    with_log(posting, db)
+    before = len(events_of(core, posting))
+    shared = {"title": "Good read", "text": "Worth keeping", "url": "https://example.org/a?b=1"}
+    r = posting.get("/log/post", params=shared)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert 'value="Good read"' in r.text
+    assert "Worth keeping\nhttps://example.org/a?b=1</textarea>" in r.text
+    assert len(events_of(core, posting)) == before
+
+
+def test_a_shared_link_already_in_the_text_is_not_repeated(posting, db):
+    with_log(posting, db)
+    r = posting.get(
+        "/log/post", params={"title": "T", "text": "https://x.test/p", "url": "https://x.test/p"}
+    )
+    assert ">https://x.test/p</textarea>" in r.text
+
+
+def test_a_share_without_a_title_takes_the_first_line_of_the_text(posting, db):
+    with_log(posting, db)
+    r = posting.get("/log/post", params={"text": "Call the bank\nabout the card"})
+    assert 'value="Call the bank"' in r.text and ">about the card</textarea>" in r.text
+    r = posting.get("/log/post", params={"url": "https://x.test/only"})
+    assert 'value="https://x.test/only"' in r.text
+
+
+def test_shared_fields_are_capped_like_a_post(posting, db):
+    with_log(posting, db)
+    r = posting.get("/log/post", params={"title": "t" * 500, "text": "b" * 30000})
+    assert 'value="' + "t" * 300 + '"' in r.text and "t" * 301 not in r.text
+    assert "b" * 20000 in r.text and "b" * 20001 not in r.text
+
+
+def test_a_signed_out_share_comes_back_to_the_form_after_sign_in(db, gh, control, core, posting):
+    with_log(posting, db)
+    fresh = make_web(db, gh, control)
+    r = fresh.get("/log/post", params={"title": "Good read", "url": "https://x.test/p"})
+    assert r.status_code == 303 and r.headers["location"] == "/login"
+    back = fresh.cookies.get("dayfile-return")
+    assert back and back.strip('"').startswith("/log/post?")
+    assert "samesite=lax" in r.headers["set-cookie"].lower()
+    from urllib.parse import parse_qs, urlsplit
+
+    state = parse_qs(urlsplit(fresh.get("/auth/github").headers["location"]).query)["state"][0]
+    r = fresh.get("/auth/github/callback", params={"code": "code-ann", "state": state})
+    target = re.search(r'href="([^"]+)">Continue', r.text).group(1).replace("&amp;", "&")
+    assert target.startswith("/log/post?")
+    form = fresh.get(target)
+    assert 'value="Good read"' in form.text and "https://x.test/p</textarea>" in form.text
+
+
+def test_a_share_before_the_log_is_named_comes_back_after_naming_it(posting, db):
+    sign_up(posting, db)  # an account, but no log yet
+    r = posting.get("/log/post", params={"text": "Episode title\nhttps://x.test/ep"})
+    assert r.status_code == 303 and r.headers["location"] == "/account"
+    assert posting.cookies.get("dayfile-return", "").strip('"').startswith("/log/post?")
+    r = posting.post("/account/slug", data={"slug": "acme"}, headers=POST)
+    assert r.status_code == 303 and r.headers["location"].startswith("/log/post?")
+    assert not posting.cookies.get("dayfile-return")  # used once
+    form = posting.get(r.headers["location"])
+    assert 'value="Episode title"' in form.text and ">https://x.test/ep</textarea>" in form.text
+
+
+def test_naming_a_log_without_a_pending_share_goes_to_the_account(posting, db):
+    sign_up(posting, db)
+    posting.cookies.set("dayfile-return", "/oauth/authorize?client_id=x")
+    r = posting.post("/account/slug", data={"slug": "acme"}, headers=POST)
+    assert r.headers["location"] == "/account"
+
+
+def test_a_plain_visit_to_the_form_sets_no_return(web):
+    r = web.get("/log/post")
+    assert r.headers["location"] == "/login" and "dayfile-return" not in r.headers.get(
+        "set-cookie", ""
+    )
+
+
+@pytest.mark.parametrize("back", ["//evil.test/log/post?x=1", "https://evil.test/", "/log?x=1"])
+def test_only_this_sites_post_form_is_a_return_after_sign_in(db, gh, control, posting, back):
+    with_log(posting, db)
+    fresh = make_web(db, gh, control)
+    fresh.cookies.set("dayfile-return", back)
+    from urllib.parse import parse_qs, urlsplit
+
+    state = parse_qs(urlsplit(fresh.get("/auth/github").headers["location"]).query)["state"][0]
+    r = fresh.get("/auth/github/callback", params={"code": "code-ann", "state": state})
+    assert 'href="/account">Continue' in r.text
+
+
+def test_a_long_share_still_returns_with_its_title_and_link(db, gh, control, posting):
+    with_log(posting, db)
+    fresh = make_web(db, gh, control)
+    shared = {"title": "Long one", "text": "é" * 5000, "url": "https://x.test/p"}
+    fresh.get("/log/post", params=shared)
+    back = fresh.cookies.get("dayfile-return").strip('"')
+    assert back.startswith("/log/post?") and "Long+one" in back and "x.test" in back
+    assert len(back) <= 1910
+
+
 def test_a_post_with_state_open_is_a_todo_and_one_without_has_no_status(posting, db, core):
     with_log(posting, db)
     posting.post("/log/post", data={"title": "x", "tags": "todo"}, headers=POST)
@@ -844,7 +947,8 @@ def test_the_log_hides_events_that_only_close_another_and_the_original_shows_its
     assert (
         'class="ref"' in page and ">0vb1<" not in page
     )  # a lowercase short id, never the whole one
-    assert ">source: web<" in page and "#1" not in page  # no bare log position on the card
+    body = page.split("</head>")[1]
+    assert ">source: web<" in page and "#1" not in body  # no bare log position on the card
     assert 'title="Source: who sent this event"' in page
 
 

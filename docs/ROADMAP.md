@@ -7,6 +7,7 @@ Build in order. Each milestone ends with passing tests and an updated `docs/SPEC
 | Milestone | State |
 |---|---|
 | M0 to M7 | Built, tested, and documented in the spec. |
+| M18 | Installable web app (PWA): manifest, a service worker that caches only the public shell, and an Android share target that opens the post form filled in. Built, and tried on an Android phone in Chrome over a tailnet. |
 | M17 | Named feeds and public feeds: saved filters at `/f/<name>`, per-feed private or public visibility, anonymous reads of public feeds limited to events labeled `public`, `dayfile feed`, admin API routes. Built. |
 | M16 | Accounts for the web app (design only, see `docs/design/m16-accounts.md`): sign-in with GitHub OAuth, invite codes, an admin API in `dayfile`, a dashboard to create and revoke tokens and see usage, export and delete. Slices 16a to 16f; 16a (accounts store, invites, operator CLI), 16b (admin API) 16c (GitHub sign-in, sessions, invite signup) and 16d (dashboard: log name, tokens, feeds) are built. Billing is out of scope. |
 | M15 | Web app at `dayfile.app` (`dayfile.web`): landing, docs, draft terms and privacy, and a read-only log viewer that signs in with a read token. A separate container with no access to tenant files; it reads through the public API. |
@@ -106,6 +107,22 @@ Acceptance: altering any signed field after signing fails verification, and alte
 - CloudEvents import and export mapping.
 - WebSub-style hub for push to aggregators.
 - Encrypted items and a hash chain, after the open questions in the spec are settled.
+
+## M18: Installable web app (PWA)
+
+The phone gets a home-screen app and a way to post from the share sheet without a native app. This is part of `dayfile.web`, so it needs no new dependencies and no app store. A native Android app (background SMS forwarding, notification capture, an offline queue, signing with a key in the Keystore) would live in its own repo and use only the public API. Wait until this milestone shows what the web can't do before building one.
+
+As built (spec §10, "Installable app"):
+
+- **Manifest.** `GET /manifest.webmanifest` (`application/manifest+json`, public, cached a day): `id` and `scope` `/`, `start_url: /log`, `display: standalone`, the icon's navy as the theme color, and PNG icons only: 192, 512 and 1024 px, and maskable 512 and 1024 px (`src/dayfile/static/icon-maskable.svg`, rendered with `rsvg-convert`). The SVG and the 1024 px sizes changed after the phone trial, where the installed icon looked fuzzy. Every page links to it. The share target appears only where the site can post (hosted, with accounts).
+- **Service worker.** `/sw.js` is served from the root (`no-cache`), built from `src/dayfile/web/sw.js` with three constants filled in by the server: the precache list, the paths it may store (`/static/*`, the icons, `/offline`) and a version hashed from the precache list and the offline page, so a changed stylesheet or script makes a new cache and `activate` deletes the old one. Everything else is network only; a failed navigation gets `/offline`. `static/pwa.js` registers it, loaded only on signed-in pages, so public pages still carry no script. The CSP gains `worker-src 'self'` and `manifest-src 'self'`.
+- **Share target.** `GET`, `action: /log/post`, params `title`, `text`, `url`. The GET only fills the form (same caps as the POST: 300 and 20000 characters); a link not already in the text is added on its own line, and with no title the first line of the text becomes the title. Posting is still the existing same-origin POST.
+- **Signed-out shares.** Instead of a `next=` parameter, the share reuses the return-after-sign-in cookie that `/oauth/authorize` already uses (`SameSite=Lax`, 10 minutes): `/log/post?…` with only `title`, `text` and `url`, at most 1900 characters, dropping the text when the whole share is longer. Sign-in and signup accept a return only if it matches that pattern or the OAuth one. A share that arrives before the log is named keeps the same cookie through `/account` and comes back once the log has a name (found in the phone trial).
+- **Not in M18.** Push (ntfy already does this), offline posting with a queue, background sync, file and image shares (the event model has no attachments), iOS-specific polish, a share target in single-log mode (it has no posting).
+
+Tried on an Android phone (Chrome, Galaxy S21, 2026-11-30) against a temporary hosted run behind `tailscale serve`: the app installed with the maskable icon, the worker registered and precached the offline page, and a share from Podcast Addict (which sends only `text`) became one event with the episode name as its title and the link in the body. Not yet checked: the offline page in airplane mode, a share while signed out on the phone, Firefox and Samsung Internet.
+
+Acceptance (`tests/test_pwa.py`, the share tests in `tests/test_dashboard.py`): the manifest has the required fields and every icon resolves at its stated size; `/sw.js` comes from the root as JavaScript with `no-cache`; its precache list holds only public files and its storable paths match no session page; `GET /log/post?title=…&text=…&url=…` fills the form and writes nothing; a signed-out share returns to the filled form after GitHub sign-in, and a return that is not this site's post form is ignored. A share before the log is named comes back after naming it.
 
 ## Kickoff prompt for Claude Code
 
