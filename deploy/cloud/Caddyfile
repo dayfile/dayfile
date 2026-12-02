@@ -48,6 +48,10 @@ www.{$DAYFILE_SITE_DOMAIN:dayfile.app} {
 	handle /.well-known/oauth-protected-resource/mcp {
 		reverse_proxy dayfile:8000
 	}
+	# Assistants' web UIs ask this host for the icon of the MCP server; a redirect gets them a page.
+	handle /favicon.ico {
+		reverse_proxy dayfile:8000
+	}
 	handle {
 		redir https://{$DAYFILE_SITE_DOMAIN:dayfile.app} permanent
 	}

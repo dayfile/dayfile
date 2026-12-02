@@ -683,3 +683,9 @@ def test_try_web_view_script_is_valid_bash_and_cleans_up():
     text = script.read_text()
     assert os.access(script, os.X_OK) and "trap cleanup EXIT" in text and "rm -rf" in text
     assert "$HOME" not in text and "~/" not in text  # never leaves anything in a home directory
+
+
+def test_the_bare_service_domain_serves_its_icon_instead_of_redirecting():
+    caddy = (Path(__file__).parent.parent / "deploy" / "cloud" / "Caddyfile").read_text()
+    block = caddy.split("{$DAYFILE_BASE_DOMAIN:dayfile.cloud}, www.", 1)[1].split("\nhttps:// {")[0]
+    assert "handle /favicon.ico {\n\t\treverse_proxy dayfile:8000\n\t}" in block
