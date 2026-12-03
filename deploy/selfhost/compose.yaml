@@ -22,16 +22,6 @@ services:
       DAYFILE_SINGLE_LOG: "1"
       DAYFILE_API_URL: http://dayfile:8000
     depends_on: [dayfile]
-  email:
-    build: ../..
-    restart: unless-stopped
-    profiles: ["email"]          # docker compose --profile email up -d
-    command: ["dayfile", "poll-email", "--folder", "SMS"]
-    volumes:
-      - dayfile-data:/data
-    environment:
-      GMAIL_USER: ${GMAIL_USER:-}
-      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
   notify:
     build: ../..
     restart: unless-stopped

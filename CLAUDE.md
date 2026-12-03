@@ -32,7 +32,7 @@ src/dayfile/
   db.py         connection setup, schema load, queries
   models.py     event dataclasses and validation helpers
   timefmt.py    UTC normalization and the one allowed timestamp format
-  ingest/       adapters: http, email (IMAP), sms-gateway, cli
+  ingest/       the one path events are written through
   render/       atom.py, jsonfeed.py, query parsing
   auth/         tokens, audience resolution
   notify/       ntfy publisher, scheduler loop
@@ -64,7 +64,7 @@ Feed readers rarely send custom headers, so v0 accepts a per-feed token in the U
 ## Conventions
 
 - There is no event `type`. The tag `todo` makes an event a to-do (open until closed). Housekeeping events carry the tag `dayfile-admin`.
-- Event ids are ULIDs. For email, derive `source_ref` from a hash of `Message-ID`.
+- Event ids are ULIDs. An adapter derives `source_ref` from the external item's own id, so re-delivery is a no-op.
 - Write the test first for any behavior listed in the invariants.
 - Keep functions small and typed. Public functions get a one-line docstring.
 - Commit per milestone step with a message that names the milestone (`M2: atom renderer`).

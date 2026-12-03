@@ -141,7 +141,7 @@ Goal: one URL space, per-credential content, no accounts for readers.
 - **Bearer only.** Writes accept `Authorization: Bearer` only, never the path or query form. No or invalid credential is 401 (same challenge as reads).
 - **Bound to the credential.** Every event's `source.id` must be one of the token's write sources, and its audience (after the `["self"]` default) must be a subset of the token's labels; otherwise 403 and the whole batch is rejected, nothing written. The 403 never says whether an id or `(source, ref)` already exists.
 - **Lifecycle consequence.** Because a remote writer cannot forge `source.id` or widen the audience, the lifecycle authorization rule (same `source_id`, or shared audience label) is now enforced by the credential for HTTP writers. A `family`-only writer's tombstone for a `self`-only event has no effect.
-- **Local writers.** `dayfile add --db PATH`, `poll-email`, `gen` and `notify` write to the database directly and are trusted as the operator. `dayfile add --url` sends `$DAYFILE_WRITE_TOKEN` as the bearer, trimmed of surrounding whitespace (the same for `dayfile mcp` and its two token variables).
+- **Local writers.** `dayfile add --db PATH`, `gen` and `notify` write to the database directly and are trusted as the operator. `dayfile add --url` sends `$DAYFILE_WRITE_TOKEN` as the bearer, trimmed of surrounding whitespace (the same for `dayfile mcp` and its two token variables).
 - **Rate limit.** Each write token may post 600 events per 60 seconds (fixed window per token id, in memory, reset on restart); beyond that, 429 with `Retry-After` and nothing is written. Configurable through `create_app(write_limit=(events, seconds))`. Failed authentication is not counted.
 - **Still open.** Write tokens are long-lived like read tokens.
 
@@ -170,20 +170,6 @@ Every adapter produces the same envelope. Adapters set `source.id` and `source.r
 `dayfile serve [--db PATH] [--host 127.0.0.1] [--port 8000]` runs the API. `dayfile web [--url URL] [--host 127.0.0.1] [--port 8001] [--write-token-file F]` runs the web view in single-log mode on this machine against the server at `--url`, which may be remote.
 
 `dayfile add "title" [--todo] [--tag t]... [--due YYYY-MM-DD] [--visible-at ISO] [--expires-at ISO] [--urgency 0-3] [--body B] [--audience L]...` generates a ULID, sets `source` to `adapter:cli` with `ref` equal to the id, and posts to `--url` (default `$DAYFILE_URL` or `http://127.0.0.1:8000`) with `$DAYFILE_WRITE_TOKEN` as the bearer, which must be a write token for `adapter:cli`. With `--db PATH` it instead writes straight into that database file and needs no token or server. `--due` is stored as `payload.due`. `--todo`, or `--due`, adds the tag `todo`.
-
-### Email-in
-
-`dayfile poll-email [--folder SMS] [--interval 60] [--no-idle] [--once] [--db PATH]` syncs Gmail over IMAP (read-only, `BODY.PEEK`) using `GMAIL_USER` and `GMAIL_APP_PASSWORD` from the environment or `.env`. By default it waits in IMAP IDLE (re-entered every 540 s, since Gmail drops idle sessions near 29 minutes) and syncs when the folder reports `EXISTS`/`EXPUNGE` or the wait ends, so SMS arrive within seconds. If the server refuses IDLE, or with `--no-idle`, it polls every `--interval`; `--interval` is also the reconnect delay after errors. The cursor `(UIDVALIDITY, last UID)` is saved in the `adapter_state` table after every sync, so a restart resumes where it stopped; if `UIDVALIDITY` changes the folder is rescanned from UID 0, which is safe because ingest is idempotent. IDLE is spoken over `imaplib`'s socket (imaplib gained `idle()` only in Python 3.14).
-
-| Message | Event |
-|---|---|
-| `source` | `{id: "adapter:email-in", ref: sha256(Message-ID)}`; sha256 of the raw message if the header is missing |
-| `Date` | `occurred_at` (current time if unparsable) |
-| `Subject` | `title` (truncated to 300; `(no subject)` if empty) |
-| text/plain part | `body` |
-| subject prefix `todo:` (case-insensitive) | tag `todo`, prefix removed; otherwise no tag |
-
-Google Voice forwards (sender at `txt.voice.google.com`) differ: the subject carries no content, so `title` is the first line of the SMS text, `body` is the whole text with the Voice link header and footer removed, `tags` is `["sms"]`, and `payload` is `{from_name, from_number}`. The `todo:` prefix is read from the SMS text.
 
 ### Local files and the bare address
 

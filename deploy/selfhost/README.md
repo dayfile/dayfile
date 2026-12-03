@@ -72,14 +72,13 @@ when you run `dayfile` yourself); if you already have a log, copy it there or po
 The units expect the virtualenv above; change the `ExecStart` path if yours is elsewhere. To allow sign-in over plain
 http from another computer (see above), add `Environment=DAYFILE_INSECURE_COOKIES=1` to `dayfile-web.service`.
 
-Optional workers, as `dayfile-email.service` (Gmail or Google Voice SMS over IMAP) and `dayfile-notify.service` (ntfy
-push). They read their settings from `~/.config/dayfile/env`:
+An optional worker, `dayfile-notify.service` (ntfy push), reads its settings from `~/.config/dayfile/env`:
 
 ```
 mkdir -p ~/.config/dayfile
 echo 'NTFY_URL=https://ntfy.sh/<your-secret-topic>' > ~/.config/dayfile/env && chmod 600 ~/.config/dayfile/env
-cp dayfile-email.service dayfile-notify.service ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now dayfile-notify   # and dayfile-email if you use it
+cp dayfile-notify.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now dayfile-notify
 ```
 
 ## 3. Docker and HTTPS (a VPS on Hetzner, DigitalOcean, or anywhere)
@@ -113,8 +112,7 @@ sign-in service (see `docs/SPEC.md`).
 
 ### Workers, backups, health
 
-Optional workers: `docker compose --profile email up -d` (put `GMAIL_USER` and `GMAIL_APP_PASSWORD` in `.env`),
-`--profile notify` (`NTFY_URL`). Open only ports 22, 80 and 443 in the firewall.
+Optional worker: `docker compose --profile notify up -d` (put `NTFY_URL` in `.env`). Open only ports 22, 80 and 443 in the firewall.
 
 Backups (nightly cron, then copy the file off the machine):
 
