@@ -103,16 +103,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     _client_parsers(sub)
     for name in ("add", "close", "retract"):
         _url_option(sub.choices[name])
-    poll = sub.add_parser("poll-email", help="poll a Gmail folder and ingest into the database")
-    poll.add_argument("--folder", default="SMS")
-    poll.add_argument(
-        "--interval", type=float, default=60, help="seconds between polls (and reconnects)"
-    )
-    poll.add_argument(
-        "--no-idle", action="store_true", help="poll every --interval instead of using IMAP IDLE"
-    )
-    poll.add_argument("--once", action="store_true", help="poll once and exit")
-    poll.add_argument("--db", default=os.environ.get("DAYFILE_DB", "dayfile.db"))
     notify = sub.add_parser("notify", help="publish urgent events to ntfy as they become visible")
     notify.add_argument(
         "--ntfy-url", default=os.environ.get("NTFY_URL"), help="topic URL (or $NTFY_URL)"
@@ -385,8 +375,6 @@ def _run(
         return _mcp(args)
     if args.command == "heartbeat":
         return _heartbeat(args)
-    if args.command == "poll-email":
-        return _poll_email(args)
     if args.command == "backup":
         return _backup(args)
     if args.command == "tenant":
@@ -941,27 +929,6 @@ def _backup_all(tenancy: Any, dest: str) -> int:
         finally:
             copy.unlink(missing_ok=True)
     return failed
-
-
-def _poll_email(args: argparse.Namespace) -> int:
-    from dayfile import db
-    from dayfile.ingest import email_in
-
-    logging.basicConfig(level=logging.INFO)
-    conn = db.connect(args.db)
-    try:
-        email_in.run(
-            conn,
-            args.folder,
-            args.interval,
-            once=args.once,
-            idle_timeout=None if args.no_idle else 540,
-        )
-    except KeyboardInterrupt:
-        pass
-    finally:
-        conn.close()
-    return 0
 
 
 if __name__ == "__main__":

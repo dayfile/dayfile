@@ -21,7 +21,7 @@
     <text x="105" y="171">dayfile add</text><text x="105" y="187" font-size="11" fill="#56627d">CLI, direct or via a token</text>
     <text x="105" y="229">AI assistants</text><text x="105" y="245" font-size="11" fill="#56627d">MCP, with a write token</text>
     <text x="105" y="287">CloudEvents</text><text x="105" y="303" font-size="11" fill="#56627d">foreign systems</text>
-    <text x="105" y="345">Optional adapters</text><text x="105" y="361" font-size="11" fill="#56627d">email (IMAP), generators</text>
+    <text x="105" y="345">Optional adapters</text><text x="105" y="361" font-size="11" fill="#56627d">generators</text>
   </g>
 
   <!-- ingest -->

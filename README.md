@@ -21,7 +21,7 @@ posts them; the repo includes optional adapters for self-hosters.
 - Heartbeats: say how often a source should report and dayfile writes an open to-do when it goes quiet.
 - A web app (`dayfile[web]`): sign in with GitHub, a log you can read and post to, tokens, feeds (private or public) and settings. It is what runs at [dayfile.app](https://dayfile.app); see below for what runs where.
 - Ed25519 signed events and CloudEvents import/export.
-- Optional adapters for self-hosters, not part of the hosted service: Gmail/Google Voice SMS ingest over IMAP, weather and digest generators, ntfy push.
+- Optional adapters for self-hosters, not part of the hosted service: weather and digest generators, ntfy push.
 
 Design: [docs/SPEC.md](https://github.com/dayfile/dayfile/blob/master/docs/SPEC.md). Milestones and status: [docs/ROADMAP.md](https://github.com/dayfile/dayfile/blob/master/docs/ROADMAP.md).
 Contributor rules: [CLAUDE.md](https://github.com/dayfile/dayfile/blob/master/CLAUDE.md).
@@ -129,7 +129,6 @@ See the JSON API section of [docs/SPEC.md](https://github.com/dayfile/dayfile/bl
 | `dayfile serve` | run the API and feeds (`dayfile[server]`) |
 | `dayfile web` | run the web view of one log, local or remote, on this machine (`dayfile[web]`) |
 | `dayfile token create\|list\|revoke` | manage read and write tokens |
-| `dayfile poll-email` | ingest a Gmail folder (default `SMS`) using `GMAIL_USER` / `GMAIL_APP_PASSWORD` from env or `.env` |
 | `dayfile notify` | publish urgent events to ntfy (`$NTFY_URL`) as they become visible |
 | `dayfile gen weather\|digest` | generators that write ordinary events back to the log |
 | `dayfile key create\|list\|import` | signing keys (`add --sign`) |
