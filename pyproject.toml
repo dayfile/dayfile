@@ -38,6 +38,7 @@ Changelog = "https://github.com/dayfile/dayfile/blob/master/CHANGELOG.md"
 # The dayfile.app web app (src/dayfile/web). The API and CLI do not need these.
 web = [
     "jinja2>=3.1.6",
+    "markdown-it-py>=4",
     "python-multipart>=0.0.33",
 ]
 mcp = [
@@ -53,6 +54,7 @@ dev = [
     "pytest>=8",
     "pyyaml>=6.0.3",
     "ruff>=0.6",
+    "markdown-it-py>=4",
 ]
 
 [build-system]

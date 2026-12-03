@@ -11,7 +11,7 @@ Operations (servers, DNS, monitoring, secrets, rebuild from zero, incidents) are
 - stdlib `sqlite3`, no ORM; schema lives in `schema.sql`
 - `jsonschema` for envelope validation, schema in `schema/event.schema.json`
 - `cryptography` (Ed25519) and `rfc8785` (JSON canonicalization) for signing, from milestone M7
-- `jinja2` and `python-multipart` for the web app (`src/dayfile/web`, M15), an optional extra: `pip install dayfile[web]`; htmx is vendored, not installed. Core code never imports `dayfile.web` (tests/test_boundaries.py)
+- `jinja2`, `python-multipart` and `markdown-it-py` for the web app (`src/dayfile/web`, M15), an optional extra: `pip install dayfile[web]`; htmx is vendored, not installed. Core code never imports `dayfile.web` (tests/test_boundaries.py)
 - `pytest` for tests, `ruff` for lint and format
 - Ask before adding any other dependency.
 

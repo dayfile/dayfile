@@ -248,6 +248,12 @@ textarea { width: 100%; font: inherit; }
 .event .text p, .event .text ul, .event .text ol, .event .text blockquote, .event .text pre { margin: .5rem 0; }
 .event .text h3, .event .text h4, .event .text h5 { margin: .8rem 0 .3rem; font-size: 1rem; }
 .event .text blockquote { border-left: 3px solid var(--line); padding-left: .8rem; color: var(--muted); }
+.table-wrap { overflow-x: auto; max-width: 100%; margin: .5rem 0; }
+.table-wrap table { margin: 0; border-collapse: collapse; width: auto; font-size: .92em; overflow-wrap: normal; }
+.table-wrap th, .table-wrap td { border: 1px solid var(--line); padding: .3rem .6rem; text-align: left; vertical-align: top; min-width: 4rem; }
+.table-wrap th { background: var(--code); }
+.table-wrap .ta-right { text-align: right; }
+.table-wrap .ta-center { text-align: center; }
 .event .text code { background: var(--code); border-radius: 4px; padding: 0 4px; font-size: .88em; }
 .event .text pre code { background: none; padding: 0; }
 a.icon { display: inline-flex; align-items: center; line-height: 0; }
