@@ -262,6 +262,30 @@ def test_quick_post_needs_a_source_when_the_token_has_several(client, conn):
     assert r.status_code == 201
 
 
+def test_quick_post_with_only_a_source_ref_is_idempotent(client, conn):
+    t = create_token(conn, ["self"], write_sources=["adapter:phone"])
+    post = {"title": "x", "source": {"ref": "r-1"}}
+    first = client.post("/events", json=post, headers=bearer(t))
+    assert first.status_code == 201
+    assert first.json()["source"] == {"id": "adapter:phone", "ref": "r-1"}
+    again = client.post("/events", json={**post, "title": "y"}, headers=bearer(t))
+    assert again.status_code == 200 and again.json()["id"] == first.json()["id"]
+    assert stored(conn) == 1
+
+
+@pytest.mark.parametrize("source", [{}, None, "x"])
+def test_a_source_with_neither_id_nor_ref_is_still_refused(client, conn, source):
+    t = create_token(conn, ["self"], write_sources=["adapter:phone"])
+    r = client.post("/events", json={"title": "x", "source": source}, headers=bearer(t))
+    assert r.status_code == 422 and stored(conn) == 0
+
+
+def test_a_source_ref_without_an_id_needs_a_single_source_token(client, conn):
+    t = create_token(conn, ["self"], write_sources=["a", "b"])
+    r = client.post("/events", json={"title": "x", "source": {"ref": "r"}}, headers=bearer(t))
+    assert r.status_code == 422
+
+
 def test_quick_post_still_requires_a_title_and_works_in_arrays(client, conn):
     t = create_token(conn, ["self"], write_sources=["adapter:phone"])
     assert client.post("/events", json={}, headers=bearer(t)).status_code == 422

@@ -94,6 +94,21 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     sub.add_parser(
         "mcp", help="run an MCP server on stdio (needs dayfile[mcp]; reads DAYFILE_URL/TOKEN)"
     )
+    sg = sub.add_parser(
+        "suggest",
+        help="have a chat model suggest a next step for events tagged suggest (dayfile[mcp])",
+    )
+    sg.add_argument("--model-url", help="OpenAI-style base URL ending in /v1 ($DAYFILE_MODEL_URL)")
+    sg.add_argument("--model", help="model name at that endpoint ($DAYFILE_MODEL)")
+    sg.add_argument(
+        "--model-options", help="JSON object added to each request ($DAYFILE_MODEL_OPTIONS)"
+    )
+    sg.add_argument("--mcp-url", help="a remote dayfile /mcp endpoint ($DAYFILE_MCP_URL)")
+    sg.add_argument("--state", default="dayfile-suggest.json", help="where the cursor is kept")
+    sg.add_argument("--all", action="store_true", help="every new event, not only tag `suggest`")
+    sg.add_argument("--retry", type=float, default=15.0, help="seconds to wait after a failure")
+    sg.add_argument("--timeout", type=float, default=180.0, help="seconds to wait for the model")
+    sg.add_argument("--once", action="store_true", help="make one pass and exit")
     key = sub.add_parser("key", help="manage signing keys")
     key_sub = key.add_subparsers(dest="key_command", required=True)
     kc = key_sub.add_parser("create", help="generate an Ed25519 key pair")
@@ -285,15 +300,19 @@ def _heartbeat(args: argparse.Namespace) -> int:
     return 0
 
 
-def _mcp() -> int:
-    """Run the MCP server, which lives behind an optional extra."""
+def _mcp(args: argparse.Namespace) -> int:
+    """Run the MCP server or the suggestion runner, which live behind an optional extra."""
     try:
+        if args.command == "suggest":
+            from dayfile import suggest
+
+            return suggest.main(args)
         from dayfile import mcp_server
 
         return mcp_server.main()
     except ModuleNotFoundError as e:
         if e.name and e.name.split(".")[0] == "mcp":
-            print("dayfile: the MCP server needs `pip install dayfile[mcp]`", file=sys.stderr)
+            print(f"dayfile: {args.command} needs `pip install dayfile[mcp]`", file=sys.stderr)
             return 1
         raise
 
@@ -305,8 +324,8 @@ def main(
 ) -> int:
     """Entry point; returns the process exit code."""
     args = parse_args(argv)
-    if args.command == "mcp":
-        return _mcp()
+    if args.command in ("mcp", "suggest"):
+        return _mcp(args)
     if args.command == "heartbeat":
         return _heartbeat(args)
     if args.command == "poll-email":

@@ -13,12 +13,16 @@ from typing import Any
 Request = Callable[[str, str, Any], Awaitable[tuple[int, Any]]]  # method, path and query, body
 
 TOKEN_VARS = ("DAYFILE_READ_TOKEN", "DAYFILE_WRITE_TOKEN")
+SUGGESTION_TAG = "suggestion"
+MAX_WAIT = 10  # seconds; below the 15 second timeout of http_request
 
 INSTRUCTIONS = (
     "dayfile is an append-only event log. Events are never edited: to finish a to-do, close it; "
     "to-dos are events tagged `todo`. Read with list_events, write with add_event. "
     "A silent source shows up as an open to-do tagged `heartbeat`; list_events with "
-    "tags=['heartbeat'] and status='open' says what has gone quiet."
+    "tags=['heartbeat'] and status='open' says what has gone quiet. "
+    "To follow the log, call new_events with the cursor it last returned; to offer the user "
+    "a next step for an event, call suggest (one per event; it never creates a to-do)."
 )
 
 
@@ -140,6 +144,57 @@ async def _refer(
     return stored[0] if isinstance(stored, list) else stored
 
 
+async def new_events(
+    request: Request,
+    since_seq: int,
+    released_after: str | None,
+    limit: int,
+    tags: list[str] | None = None,
+    wait: int = 0,
+) -> dict[str, Any]:
+    """Events after log position `since_seq`, oldest first, with the cursors to pass next time."""
+    query = [("since_seq", str(max(0, since_seq))), ("limit", str(max(1, min(limit, 100))))]
+    if released_after:
+        query.append(("released_after", released_after))
+    query += [("tag", t) for t in (tags or [])[:5]]
+    if wait > 0:
+        query.append(("wait", str(min(wait, MAX_WAIT))))
+    body = _ok(*await request("GET", "/events?" + urllib.parse.urlencode(query), None))
+    return {k: body.get(k) for k in ("events", "cursor", "released_cursor")}
+
+
+NO_SUGGESTIONS_ON = frozenset({SUGGESTION_TAG, "dayfile-admin", "heartbeat"})
+STATE_RELS = frozenset({"completes", "retracts", "supersedes"})
+
+
+def suggestable(event: dict[str, Any]) -> str | None:
+    """Why `event` takes no suggestion (a suggestion, housekeeping, or a state change), or None."""
+    if hit := NO_SUGGESTIONS_ON.intersection(event.get("tags") or []):
+        return f"events tagged {sorted(hit)[0]!r} take no suggestions"
+    if any(r.get("rel") in STATE_RELS for r in event.get("refs") or []):
+        return "closing, retracting and superseding events take no suggestions"
+    return None
+
+
+async def suggest(request: Request, event_id: str, title: str, body: str | None) -> dict[str, Any]:
+    """Append one suggestion replying to `event_id`; a second for the same event is a no-op."""
+    target = await get_event(request, event_id)
+    if reason := suggestable(target):
+        raise DayfileError(reason)
+    event: dict[str, Any] = {
+        "specversion": "dayfile/1",
+        "title": title,
+        "tags": [SUGGESTION_TAG],
+        "refs": [{"rel": "replies-to", "id": target["id"]}],
+        "source": {"ref": f"suggest:{target['id']}"},
+    }
+    if body:
+        event["body"] = body
+    status, stored = await request("POST", "/events", [event])
+    stored = _ok(status, stored)
+    return {"suggestion": stored[0] if isinstance(stored, list) else stored, "new": status == 201}
+
+
 async def close_todo(
     request: Request, event_id: str, note: str | None = None, tags: list[str] | None = None
 ) -> dict[str, Any]:
@@ -155,7 +210,7 @@ async def retract_event(
 
 
 def build_server(request: Request) -> Any:
-    """Create the MCP server with its five tools bound to `request`."""
+    """Create the MCP server with its seven tools bound to `request`."""
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.types import ToolAnnotations
@@ -193,6 +248,31 @@ def build_server(request: Request) -> Any:
     async def dayfile_get_event(id: str) -> dict[str, Any]:
         """Get one event by its id."""
         return await get_event(request, id)
+
+    @server.tool(annotations=read_only)
+    @guarded
+    async def dayfile_new_events(
+        since_seq: int = 0,
+        released_after: str | None = None,
+        limit: int = 50,
+        tags: list[str] | None = None,
+        wait: int = 0,
+    ) -> dict[str, Any]:
+        """Events added after log position `since_seq`, oldest first (0 starts at the beginning).
+        Returns `events`, `cursor` and `released_cursor`: pass them back as `since_seq` and
+        `released_after` next time to see each event exactly once, including ones released late.
+        `tags`: all must match (max 5). `wait`: if nothing is new, wait up to this many seconds
+        (at most 10) and answer as soon as something arrives."""
+        return await new_events(request, since_seq, released_after, limit, tags, wait)
+
+    @server.tool()
+    @guarded
+    async def dayfile_suggest(event_id: str, title: str, body: str | None = None) -> dict[str, Any]:
+        """Offer the user one next step for an event: a short `title` (what to do) and an optional
+        `body` (why). It is stored tagged `suggestion`, linked to the event, and is never a to-do;
+        the user decides. One per event: suggesting again for the same event returns the first one
+        (`new` is false). Events that are suggestions, housekeeping or closing steps are refused."""
+        return await suggest(request, event_id, title, body)
 
     @server.tool()
     @guarded

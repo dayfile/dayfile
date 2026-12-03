@@ -101,12 +101,13 @@ See the JSON API section of [docs/SPEC.md](https://github.com/dayfile/dayfile/bl
 | `dayfile gen weather\|digest` | generators that write ordinary events back to the log |
 | `dayfile key create\|list\|import` | signing keys (`add --sign`) |
 | `dayfile mcp` | MCP server on stdio for AI assistants (`pip install dayfile[mcp]`); see below |
+| `dayfile suggest` | have any chat model suggest a next step for events tagged `suggest` (`dayfile[mcp]`); see [docs/suggest.md](https://github.com/dayfile/dayfile/blob/master/docs/suggest.md) |
 | `dayfile backup DEST` | consistent online copy of the database |
 | `dayfile tenant ...` | managed-service operations: create, suspend, limit, usage (see [docs/CLOUD.md](https://github.com/dayfile/dayfile/blob/master/docs/CLOUD.md)) |
 
 ## MCP server
 
-Let an assistant such as Claude read and write your log. Both ways use the same five tools (`dayfile_list_events`, `dayfile_get_event`, `dayfile_add_event`, `dayfile_close_todo`, `dayfile_retract_event`) and can do only what their tokens allow.
+Let an assistant such as Claude read and write your log. Both ways use the same seven tools (`dayfile_list_events`, `dayfile_get_event`, `dayfile_new_events`, `dayfile_add_event`, `dayfile_suggest`, `dayfile_close_todo`, `dayfile_retract_event`) and can do only what their tokens allow.
 
 **Hosted (dayfile.cloud).** One address works for everyone: `https://dayfile.cloud/mcp`. You sign in with GitHub, so there is no username to type.
 
