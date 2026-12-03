@@ -163,7 +163,7 @@ Every adapter produces the same envelope. Adapters set `source.id` and `source.r
 
 ### CLI
 
-**Install (M20, 0.3.0).** The base package is a client and has no dependencies. `add`, `close`, `retract`, `list` and `show` against `--url` use only the standard library. Extras: `server` (the API and feeds, local databases, signing: FastAPI, uvicorn, jsonschema, cryptography, rfc8785), `web` (the web view; includes all of `server`), `mcp` (`dayfile mcp`, `dayfile suggest`). A command that needs a missing extra exits 1 and names it, without a traceback.
+**Install (M20, 0.3.0).** The base package is a client and has no dependencies. `add`, `close`, `retract`, `list` and `show` against `--url` use only the standard library. Extras: `server` (the API and feeds, local databases, signing: FastAPI, uvicorn, jsonschema, cryptography, rfc8785), `web` (the web view; includes all of `server`), `mcp` (`dayfile mcp`, `dayfile suggest`), `all` (`web` and `mcp` together). A command that needs a missing extra exits 1 and names it, without a traceback.
 
 `dayfile list [--tag T]... [--status S] [--within W] [--limit 20] [--json]` and `dayfile show <id> [--json]` read `GET /events` and `GET /events/{id}` with `$DAYFILE_READ_TOKEN`, newest first; with `--db PATH` they read the file directly, every audience label included (operator mode), and never create it. Text output drops control and direction characters. The client never follows a redirect, so a token is not carried to another host. `--url` may precede or follow `add`, `close`, `retract`, `list`, `show` and `web`.
 
