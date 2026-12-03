@@ -144,7 +144,7 @@ See the JSON API section of [docs/SPEC.md](https://github.com/dayfile/dayfile/bl
 
 ## MCP server
 
-Let an assistant such as Claude read and write your log. Both ways use the same seven tools (`dayfile_list_events`, `dayfile_get_event`, `dayfile_new_events`, `dayfile_add_event`, `dayfile_suggest`, `dayfile_close_todo`, `dayfile_retract_event`) and can do only what their tokens allow.
+Let an assistant such as Claude read and write your log. Both ways use the same seven tools (`dayfile_list_events`, `dayfile_get_event`, `dayfile_new_events`, `dayfile_add_event`, `dayfile_suggest`, `dayfile_close_todo`, `dayfile_retract_event`) and can do only what their tokens allow. An added event can be scheduled (`visible_at`) and set to expire (`expires_at`), so "remind me Friday at 9" works.
 
 **Hosted (dayfile.cloud).** One address works for everyone: `https://dayfile.cloud/mcp`. You sign in with GitHub, so there is no username to type.
 
