@@ -48,6 +48,11 @@ Requires Python 3.11 or newer. Pick what the machine is for:
 | `pip install "dayfile[server]"` | **server**: the database, API and feeds, signing | FastAPI, uvicorn, jsonschema, cryptography, rfc8785 |
 | `pip install "dayfile[web]"` | **web view** of one log (includes `server`) | the above plus Jinja2, markdown-it-py, python-multipart |
 | `pip install "dayfile[mcp]"` | **assistant tools**: `dayfile mcp` and `dayfile suggest` | the `mcp` package |
+| `pip install "dayfile[all]"` | **everything**: server, web view and assistant tools | all of the above |
+
+Apart from `web`, which includes `server`, the extras are independent: combine them with commas, as in
+`dayfile[server,mcp]`. `all` is the same as `dayfile[web,mcp]`. Installing an extra does not switch a feature on
+(hosting `/mcp` still needs `DAYFILE_MCP=1`).
 
 `uv tool install` and `pipx install` take the same names and keep dayfile out of your system Python.
 

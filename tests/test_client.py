@@ -103,6 +103,9 @@ def test_the_base_install_has_no_dependencies_and_web_includes_the_server():
     assert packages(extras["server"]) == SERVER_LIBS
     assert set(extras["server"]) < set(extras["web"])
 
+    assert set(extras["all"]) == set(extras["web"]) | set(extras["mcp"])
+    assert len(extras["all"]) == len(set(extras["all"]))
+
 
 def test_the_client_posts_lists_and_shows_without_third_party_packages(stub):
     s = stub(status=201, body=[EVENT])

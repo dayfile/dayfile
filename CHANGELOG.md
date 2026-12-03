@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- New extra: `pip install "dayfile[all]"` installs the server, the web view and the assistant tools together (the same as `dayfile[web,mcp]`). No new dependencies.
+
 ## 0.3.1
 
 - **Removed:** `dayfile poll-email`, the Gmail (and Google Voice SMS) reader over IMAP, with its systemd unit and Docker Compose `email` profile. If you used it, stay on 0.3.0, or have your own script post to `POST /events` with the message id as `source.ref`. Events it already wrote are unaffected.

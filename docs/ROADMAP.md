@@ -144,7 +144,7 @@ Acceptance (`tests/test_suggest.py`, the suggest tests in `tests/test_mcp_server
 
 `pip install dayfile` brought a full server (about 40 MB, 23 packages) to a machine that only wanted to post.
 
-As built (spec, CLI): no base dependencies; extras `server`, `web` (includes `server`) and `mcp`; `dayfile list`, `show`, `serve` and `web`; a missing extra is named in one line; the self-hosted web view sends the server's own `Host`.
+As built (spec, CLI): no base dependencies; extras `server`, `web` (includes `server`) and `mcp` (and, from 0.3.2, `all`); `dayfile list`, `show`, `serve` and `web`; a missing extra is named in one line; the self-hosted web view sends the server's own `Host`.
 
 Not in M20: separate client and server packages; a client config file; signing from a client install (`add --sign` needs `server`).
 
