@@ -186,3 +186,34 @@ def test_new_events_can_filter_by_tag_and_wait_at_most_ten_seconds():
 
     run(m.new_events(fake, 4, None, 5, tags=["suggest"], wait=99))
     assert seen == ["/events?since_seq=4&limit=5&tag=suggest&wait=10"]
+
+
+def test_a_scheduled_event_stays_hidden_until_its_time_and_can_still_be_retracted(request_fn):
+    server = m.build_server(request_fn)
+    run(
+        server.call_tool(
+            "dayfile_add_event", {"title": "later", "visible_at": "2999-01-01T09:00:00+02:00"}
+        )
+    )
+    assert run(m.list_events(request_fn, [], None, None, 20)) == []
+    stored = run(
+        m.add_event(request_fn, "much later", None, [], False, 0, None, "2999-01-01T09:00:00+02:00")
+    )
+    assert stored["visible_at"] == "2999-01-01T07:00:00Z"
+    assert run(m.retract_event(request_fn, stored["id"]))["refs"][0]["id"] == stored["id"]
+
+
+def test_an_expired_event_leaves_the_list(request_fn):
+    stored = run(
+        m.add_event(request_fn, "gone", None, [], False, 0, None, None, "2000-01-01T00:00:00Z")
+    )
+    assert stored["expires_at"] == "2000-01-01T00:00:00Z"
+    run(m.add_event(request_fn, "kept", None, [], False, 0, None, None, "2999-01-01T00:00:00Z"))
+    assert [e["title"] for e in run(m.list_events(request_fn, [], None, None, 20))] == ["kept"]
+
+
+@pytest.mark.parametrize("field", ["visible_at", "expires_at"])
+def test_a_time_without_an_offset_is_refused(request_fn, field):
+    server = m.build_server(request_fn)
+    with pytest.raises(Exception, match="offset"):
+        run(server.call_tool("dayfile_add_event", {"title": "x", field: "2999-01-01T09:00:00"}))

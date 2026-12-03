@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+
+- MCP: `dayfile_add_event` takes `visible_at` (schedule an event: it stays hidden until then) and `expires_at` (drop it from reads after then), so an assistant can set a reminder for later.
+
 ## 0.3.2
 
 - New extra: `pip install "dayfile[all]"` installs the server, the web view and the assistant tools together (the same as `dayfile[web,mcp]`). No new dependencies.

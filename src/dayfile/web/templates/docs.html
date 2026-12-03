@@ -164,7 +164,7 @@ log("Deployed v1.8", tags=["deploy"])</code></pre>
 </ul>
 
 <h2>Connect an AI assistant (MCP)</h2>
-<p>Your log speaks <strong>MCP</strong> (the Model Context Protocol), so assistants such as Claude can list your events, add one, close a to-do and retract a mistake.</p>
+<p>Your log speaks <strong>MCP</strong> (the Model Context Protocol), so assistants such as Claude can list your events, add one (now, or scheduled for later and set to expire), close a to-do and retract a mistake.</p>
 <p>One address works for everyone: <code>https://{{ base_domain }}/mcp</code>. You sign in with GitHub, so there is no username to type.</p>
 <ul>
 <li><strong>In Claude:</strong> open <em>Customize</em>, then <em>Connectors</em>, then <em>Add custom connector</em>. Enter <code>https://{{ base_domain }}/mcp</code> and press <em>Connect</em>. You sign in with GitHub and choose whether the assistant may write or only read.</li>

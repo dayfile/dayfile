@@ -112,6 +112,8 @@ async def add_event(
     todo: bool,
     urgency: int,
     due: str | None,
+    visible_at: str | None = None,
+    expires_at: str | None = None,
 ) -> dict[str, Any]:
     """Append an event; `todo` or `due` tags it as a to-do."""
     event: dict[str, Any] = {"specversion": "dayfile/1", "title": title}
@@ -121,6 +123,8 @@ async def add_event(
         "tags": all_tags,
         "urgency": urgency,
         "payload": {"due": due} if due else None,
+        "visible_at": visible_at,
+        "expires_at": expires_at,
     }
     event.update({k: v for k, v in optional.items() if v})
     stored = _ok(*await request("POST", "/events", [event]))
@@ -283,10 +287,18 @@ def build_server(request: Request) -> Any:
         todo: bool = False,
         urgency: int = 0,
         due: str | None = None,
+        visible_at: str | None = None,
+        expires_at: str | None = None,
     ) -> dict[str, Any]:
         """Append an event to the log. Set `todo` for something to be done later, `due` (a date
-        such as 2026-12-01) to give it a deadline, `urgency` 0 to 3 for how loudly to notify."""
-        return await add_event(request, title, body, tags or [], todo, urgency, due)
+        such as 2026-12-01) to give it a deadline, `urgency` 0 to 3 for how loudly to notify.
+        `visible_at` schedules it: it stays hidden from every read until then. `expires_at` drops
+        it from reads after then. Both are ISO 8601 with the user's UTC offset or Z, such as
+        2026-12-04T09:00:00+02:00. Keep the returned id of a scheduled event: it cannot be listed
+        before its time, but it can be retracted by that id."""
+        return await add_event(
+            request, title, body, tags or [], todo, urgency, due, visible_at, expires_at
+        )
 
     @server.tool()
     @guarded
