@@ -273,6 +273,25 @@ def test_stream_resumes_from_last_event_id_without_duplicates(fast_client, db_pa
     assert [json.loads(g["data"])["title"] for g in parse_sse(r.text)] == ["e2", "e3"]
 
 
+def test_stream_dropped_inside_a_burst_of_late_releases_resumes_exactly(
+    fast_client, db_path, clock
+):
+    c = connect(db_path)
+    held = [ev(n, visible_at="2026-11-06T13:00:00Z") for n in (1, 2, 3)]
+    ingest_events(c, [*held, ev(4)])
+    c.close()
+    start = fast_client.get("/events?since_seq=0").json()
+    clock.now = "2026-11-06T13:30:00Z"
+    resume = f"{start['cursor']}:{start['released_cursor']}"
+    for n in (1, 2, 3):  # drop the connection after each event in turn
+        r = fast_client.get("/events/stream", headers={"Last-Event-ID": resume})
+        frames = parse_sse(r.text)
+        assert [json.loads(f["data"])["title"] for f in frames] == [f"e{i}" for i in range(n, 4)]
+        resume = frames[0]["id"]
+    r = fast_client.get("/events/stream", headers={"Last-Event-ID": resume})
+    assert parse_sse(r.text) == []
+
+
 def test_stream_without_a_cursor_starts_at_now(fast_client, db_path):
     c = connect(db_path)
     ingest_events(c, [ev(1)])

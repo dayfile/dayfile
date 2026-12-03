@@ -1,5 +1,7 @@
 """Spec open question 6: a seq-cursor follower must not miss events released later."""
 
+import time
+
 import pytest
 
 from helpers import authed_client
@@ -201,3 +203,112 @@ def test_etag_changes_when_a_held_event_is_released(client, clock):
         client.get("/feed.json", headers={"If-None-Match": first.headers["etag"]}).status_code
         == 200
     )
+
+
+# --- more late releases than fit on one page ------------------------------------
+
+HELD = "2026-11-06T13:00:00Z"
+
+
+def follow_events(client, seq, released, limit, between=None):
+    """Follow /events with only the two stored cursors; the titles, in arrival order."""
+    seen = []
+    for step in range(20):
+        params = {"since_seq": seq, "released_after": released, "limit": limit}
+        body = client.get("/events", params=params).json()
+        seen += [e["title"] for e in body["events"]]
+        seq, released = body["cursor"], body["released_cursor"]
+        if between:
+            between(step)
+    return seen
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3, 5])
+@pytest.mark.parametrize("same_time", [True, False])
+def test_a_burst_of_late_releases_arrives_once_over_many_pages(client, clock, limit, same_time):
+    times = [HELD if same_time else f"2026-11-06T13:{30 - n:02d}:00Z" for n in range(1, 6)]
+    client.post("/events", json=[ev(n, visible_at=t) for n, t in enumerate(times, 1)] + [ev(6)])
+    first = client.get("/events?since_seq=0").json()
+    clock.now = "2026-11-06T13:40:00Z"
+    client.post("/events", json=[ev(7), ev(8)])
+    seen = follow_events(client, first["cursor"], first["released_cursor"], limit)
+    assert seen == ["e1", "e2", "e3", "e4", "e5", "e7", "e8"]
+
+
+def test_events_released_or_added_between_pages_arrive_once(client, clock):
+    held = [ev(1, visible_at="2026-11-06T14:00:00Z")] + [ev(n, visible_at=HELD) for n in (2, 3, 4)]
+    client.post("/events", json=[*held, ev(5)])
+    first = client.get("/events?since_seq=0").json()
+    clock.now = HELD
+
+    def between(step):
+        if step == 0:
+            clock.now = "2026-11-06T14:00:00Z"  # e1 is released behind the page position
+            client.post("/events", json=[ev(6)])
+
+    seen = follow_events(client, first["cursor"], first["released_cursor"], 2, between)
+    assert sorted(seen) == ["e1", "e2", "e3", "e4", "e6"]
+
+
+@pytest.mark.parametrize("limit", [1, 2])
+def test_feed_followers_and_next_links_get_the_whole_burst(client, clock, limit):
+    client.post("/events", json=[ev(n, visible_at=HELD) for n in range(1, 6)] + [ev(6)])
+    f = Follower(client, f"&limit={limit}")
+    f.poll()
+    start, f.seen = (f.seq, f.released), []
+    clock.now = "2026-11-06T13:30:00Z"
+    f.poll()
+    assert f.seen and sorted(f.seen) == ["e1", "e2", "e3", "e4", "e5"]
+    url, seen = f"/feed.json?since_seq={start[0]}&released_after={start[1]}&limit={limit}", []
+    while url:
+        doc = client.get(url).json()
+        seen += titles(doc)
+        url = doc.get("next_url")
+    assert seen == ["e1", "e2", "e3", "e4", "e5"]
+
+
+def test_an_event_retracted_between_pages_of_a_burst_is_not_shown(client, clock):
+    client.post("/events", json=[ev(n, visible_at=HELD) for n in (1, 2)] + [ev(3)])
+    first = client.get("/events?since_seq=0").json()
+    clock.now = HELD
+    q = {"since_seq": first["cursor"], "released_after": first["released_cursor"], "limit": 1}
+    page = client.get("/events", params=q).json()
+    client.post(
+        "/events", json=ev(4, visible_at=HELD, refs=[{"rel": "retracts", "id": ev(2)["id"]}])
+    )
+    clock.now = "2026-11-06T13:00:05Z"
+    rest = follow_events(client, page["cursor"], page["released_cursor"], 1)
+    assert rest == ["e4"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "2026-11-06T12:00:00Z~x~3",
+        "2026-11-06T12:00:00Z~2026-11-06T13:00:00Z",
+        "~~",
+        "x~y~z",
+        "2026-11-06T12:00:00Z~2026-11-06T13:00:00Z~-1",
+        "2026-11-06T12:00:00Z~2026-11-06T13:00:00Z~" + "9" * 30,
+    ],
+)
+def test_a_malformed_resume_cursor_is_refused(client, bad):
+    r = client.get("/events", params={"since_seq": 0, "released_after": bad})
+    assert r.status_code == 400
+
+
+def test_a_resume_cursor_never_shows_a_held_event(client):
+    client.post("/events", json=[ev(1, visible_at=HELD), ev(2)])
+    token = "2026-11-06T11:00:00Z~2030-01-01T00:00:00Z~0"
+    body = client.get("/events", params={"since_seq": 2, "released_after": token}).json()
+    assert [e["title"] for e in body["events"]] == []
+    assert body["released_cursor"] == "2026-11-06T12:00:00Z"  # clamped to the server's now
+
+
+def test_wait_returns_at_once_when_the_rest_of_a_burst_is_gone(client):
+    token = "2026-11-06T11:00:00Z~2026-11-06T12:00:00Z~2"
+    started = time.monotonic()
+    params = {"since_seq": 2, "released_after": token, "wait": 5}
+    body = client.get("/events", params=params).json()
+    assert body["events"] == [] and body["released_cursor"] == "2026-11-06T12:00:00Z"
+    assert time.monotonic() - started < 2

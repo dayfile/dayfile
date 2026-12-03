@@ -7,6 +7,7 @@ import os
 import re
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,15 @@ from dayfile.models import with_defaults
 from dayfile.ratelimit import Held, Window
 from dayfile.render.atom import render_atom
 from dayfile.render.jsonfeed import render_json
-from dayfile.render.query import FeedQuery, QueryError, parse_query
+from dayfile.render.query import (
+    FeedQuery,
+    QueryError,
+    next_cursors,
+    parse_query,
+    released_at,
+    set_released,
+    snapshot,
+)
 from dayfile.tenancy import DirectoryTenancy, Tenancy, Tenant
 from dayfile.ulid import clean_id_tail, new_ulid
 
@@ -203,20 +212,33 @@ def create_app(
             return _error(400, str(e), PRIVATE)
         labels = principal.labels | PUBLIC_LABEL
         events, has_more = await run_in_threadpool(fetch, tenant, q, now, labels)
-        cursor = max([q.since_seq or 0, *(e["seq"] for e in events)])  # late releases sit lower
+        cursor, released = next_cursors(q, events, has_more, now)
         feed_url = str(request.url)
         next_url = None
         if has_more:
-            next_url = str(request.url.include_query_params(since_seq=cursor, released_after=now))
+            again = {"since_seq": cursor, "released_after": released}
+            next_url = str(request.url.include_query_params(**again))
         display = events[::-1]  # newest first
         if fmt == "json":
             doc = render_json(
-                display, feed_url, next_url, cursor, auth_uri, now, definition["title"] or "dayfile"
+                display,
+                feed_url,
+                next_url,
+                cursor,
+                auth_uri,
+                released,
+                definition["title"] or "dayfile",
             )
             body = json.dumps(doc).encode()
         elif fmt == "atom":
             body = render_atom(
-                display, feed_url, next_url, auth_uri, cursor, now, definition["title"] or "dayfile"
+                display,
+                feed_url,
+                next_url,
+                auth_uri,
+                cursor,
+                released,
+                definition["title"] or "dayfile",
             )
         else:
             body = json.dumps([to_cloudevent(e) for e in display]).encode()
@@ -292,7 +314,7 @@ def create_app(
                 events, has_more = await run_in_threadpool(
                     fetch, tenant, q, now, who.labels | PUBLIC_LABEL
                 )
-                if events or time.monotonic() >= deadline:
+                if events or q.as_of or time.monotonic() >= deadline:  # a burst never waits
                     break
                 await asyncio.sleep(poll_interval)
                 who = await api_auth(request, tenant, clock())  # a revoked token stops waiting
@@ -300,12 +322,12 @@ def create_app(
                     return who
         finally:
             held.release(lease)
-        cursor = max([q.since_seq or 0, *(e["seq"] for e in events)])
+        cursor, released = next_cursors(q, events, has_more, now)
         next_url = None
         if has_more:
             url = request.url.remove_query_params("wait")
-            next_url = str(url.include_query_params(since_seq=cursor, released_after=now))
-        body = {"events": events, "cursor": cursor, "released_cursor": now, "next": next_url}
+            next_url = str(url.include_query_params(since_seq=cursor, released_after=released))
+        body = {"events": events, "cursor": cursor, "released_cursor": released, "next": next_url}
         return _json_response(request, who, "events", body, events, cursor, has_more)
 
     @app.get("/events/stream")
@@ -334,22 +356,23 @@ def create_app(
         async def frames():
             nonlocal who
             try:
-                cursor, released = q.since_seq or 0, q.released_after
+                batch = replace(q, since_seq=q.since_seq or 0)
                 end = time.monotonic() + stream_seconds
                 last_beat = time.monotonic()
                 while time.monotonic() < end and not await request.is_disconnected():
                     now = clock()
-                    batch = FeedQuery(
-                        **{**q.__dict__, "since_seq": cursor, "released_after": released}
-                    )
                     events, more = await run_in_threadpool(
                         fetch, tenant, batch, now, who.labels | PUBLIC_LABEL
                     )
-                    for e in events:
-                        cursor = max(cursor, e["seq"])
+                    for i, e in enumerate(events):
+                        cursor = max(batch.since_seq, e["seq"])
+                        last = i == len(events) - 1 and not more
+                        place = snapshot(batch, now) if last else released_at(batch, e["seq"], now)
                         last_beat = time.monotonic()
-                        yield f"id: {cursor}:{now}\nevent: event\ndata: {json.dumps(e)}\n\n"
-                    released = now
+                        yield f"id: {cursor}:{place}\nevent: event\ndata: {json.dumps(e)}\n\n"
+                    cursor, released = next_cursors(batch, events, more, now)
+                    batch = replace(q, since_seq=cursor, as_of=None, after_seq=None)
+                    set_released(batch, released)
                     if more:
                         continue
                     if time.monotonic() - last_beat > 15:
@@ -667,9 +690,12 @@ def _stream_query(request: Request) -> FeedQuery:
         seq, _, released = resume.partition(":")
         try:
             q.since_seq = int(seq) if re.fullmatch(r"[0-9]+", seq) else None
-            q.released_after = timefmt.normalize(released) if released else None
+            if released:
+                set_released(q, released)
         except ValueError:
-            q.since_seq = q.released_after = None  # an unusable id starts from now
+            q.since_seq = q.released_after = q.as_of = q.after_seq = (
+                None  # an unusable id starts from now
+            )
     q.limit = 200
     return q
 

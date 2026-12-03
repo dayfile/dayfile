@@ -239,7 +239,8 @@ def query_events(
 
     With `since_seq` set, pages forward from that cursor. Without it, returns the newest page.
     With `released_after` as well, also returns events at or below the cursor whose release
-    time falls after it, so time-held events are not missed by followers.
+    time falls after it, so time-held events are not missed by followers. With `as_of` and
+    `after_seq` it continues a burst of those that did not fit on one page.
     Only events whose audience intersects `labels` are returned; no labels means no events.
     Each event carries its derived `status` at `now`.
     """
@@ -267,6 +268,9 @@ def query_events(
             # Also events at or below the cursor that were held back and released since.
             after = f"({after} OR e.visible_at > {bind(q.released_after)})"
         where.append(after)
+    if q.as_of is not None:  # the rest of a burst, as the log was released at its first page
+        where.append(f"e.visible_at <= {bind(q.as_of)}")
+        where.append(f"e.seq > {bind(q.after_seq)}")
     if q.within_seconds is not None:
         where.append(f"e.visible_at >= {bind(minus(now, q.within_seconds))}")
     if q.event_id is None and ADMIN_TAG not in q.tags and ADMIN_TAG not in q.tag_any:

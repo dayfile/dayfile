@@ -117,6 +117,8 @@ def test_the_log_shows_events_and_offers_sign_out_not_posting(srv):
     assert "Nightly backup finished" in page and "Forget token" in page and "Sign out" not in page
     assert 'href="/log/post"' not in page and "/account" not in page
     assert web.get("/log/new?after=0&released=2026-01-01T00:00:00Z").status_code == 200
+    burst = "2026-01-01T00:00:00Z~2026-01-02T00:00:00Z~0"  # a cursor inside a burst
+    assert web.get(f"/log/new?after=0&released={burst}").status_code == 200
 
 
 def test_a_wrong_or_write_only_token_is_refused(srv):
