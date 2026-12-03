@@ -53,17 +53,22 @@ def test_errors_come_back_as_dayfile_errors(request_fn):
         run(m.list_events(request_fn, [], "bogus", None, 20))
 
 
-def test_server_exposes_five_tools_and_read_tools_are_marked_read_only(request_fn):
+def test_server_exposes_seven_tools_and_read_tools_are_marked_read_only(request_fn):
     server = m.build_server(request_fn)
     tools = {t.name: t for t in run(server.list_tools())}
     assert set(tools) == {
         "dayfile_list_events",
         "dayfile_get_event",
+        "dayfile_new_events",
         "dayfile_add_event",
+        "dayfile_suggest",
         "dayfile_close_todo",
         "dayfile_retract_event",
     }
     assert tools["dayfile_list_events"].annotations.read_only_hint is True
+    assert tools["dayfile_new_events"].annotations.read_only_hint is True
+    suggest = tools["dayfile_suggest"].annotations
+    assert not (suggest and suggest.read_only_hint)
     write = tools["dayfile_add_event"].annotations
     assert not (write and write.read_only_hint)
 
@@ -112,3 +117,72 @@ def test_close_todo_takes_the_last_characters_of_an_id(request_fn):
     stored = run(m.add_event(request_fn, "Renew domain", None, [], True, 0, None))
     run(m.close_todo(request_fn, stored["id"][-6:]))
     assert run(m.get_event(request_fn, stored["id"]))["status"] == "closed"
+
+
+def test_new_events_follows_the_log_from_a_cursor(request_fn):
+    first = run(m.add_event(request_fn, "one", None, [], False, 0, None))
+    page = run(m.new_events(request_fn, 0, None, 50))
+    assert [e["id"] for e in page["events"]] == [first["id"]]
+    assert page["cursor"] == first["seq"] and page["released_cursor"]
+    second = run(m.add_event(request_fn, "two", None, [], False, 0, None))
+    later = run(m.new_events(request_fn, page["cursor"], page["released_cursor"], 50))
+    assert [e["id"] for e in later["events"]] == [second["id"]]
+    assert run(m.new_events(request_fn, later["cursor"], None, 50))["events"] == []
+
+
+def test_suggest_links_a_suggestion_to_its_event_and_never_makes_a_todo(request_fn):
+    post = run(m.add_event(request_fn, "Dentist said floss", None, [], False, 0, None))
+    out = run(m.suggest(request_fn, post["id"], "Buy floss", "You are out of it."))
+    s = out["suggestion"]
+    assert out["new"] is True
+    assert s["tags"] == ["suggestion"] and s["body"] == "You are out of it."
+    assert s["refs"] == [{"rel": "replies-to", "id": post["id"]}]
+    assert s["source"] == {"id": "adapter:mcp", "ref": f"suggest:{post['id']}"}
+    assert "status" not in s or s["status"] != "open"
+    assert run(m.list_events(request_fn, [], "open", None, 20)) == []
+
+
+def test_a_second_suggestion_for_the_same_event_is_a_no_op(request_fn):
+    post = run(m.add_event(request_fn, "Car makes a noise", None, [], False, 0, None))
+    first = run(m.suggest(request_fn, post["id"], "Book a garage", None))
+    again = run(m.suggest(request_fn, post["id"], "Something else", None))
+    assert again["new"] is False
+    assert again["suggestion"]["id"] == first["suggestion"]["id"]
+    assert again["suggestion"]["title"] == "Book a garage"
+    assert len(run(m.list_events(request_fn, ["suggestion"], None, None, 20))) == 1
+
+
+@pytest.mark.parametrize("tag", ["suggestion", "dayfile-admin", "heartbeat"])
+def test_suggest_refuses_suggestions_and_housekeeping(request_fn, tag):
+    post = run(m.add_event(request_fn, "internal", None, [tag], False, 0, None))
+    with pytest.raises(m.DayfileError, match="no suggestions"):
+        run(m.suggest(request_fn, post["id"], "x", None))
+
+
+def test_suggest_refuses_closing_events_and_unknown_ids(request_fn):
+    todo = run(m.add_event(request_fn, "Pay rent", None, [], True, 0, None))
+    closing = run(m.close_todo(request_fn, todo["id"]))
+    with pytest.raises(m.DayfileError, match="no suggestions"):
+        run(m.suggest(request_fn, closing["id"], "x", None))
+    with pytest.raises(m.DayfileError, match="404"):
+        run(m.suggest(request_fn, "01ARZ3NDEKTSV4RRFFQ69G5FAV", "x", None))
+
+
+def test_suggest_through_the_server_reports_refusals_as_tool_errors(request_fn):
+    server = m.build_server(request_fn)
+    post = run(m.add_event(request_fn, "hello", None, ["suggestion"], False, 0, None))
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    with pytest.raises(ToolError, match="no suggestions"):
+        run(server.call_tool("dayfile_suggest", {"event_id": post["id"], "title": "x"}))
+
+
+def test_new_events_can_filter_by_tag_and_wait_at_most_ten_seconds():
+    seen = []
+
+    async def fake(method, path, body=None):
+        seen.append(path)
+        return 200, {"events": [], "cursor": 4, "released_cursor": "t"}
+
+    run(m.new_events(fake, 4, None, 5, tags=["suggest"], wait=99))
+    assert seen == ["/events?since_seq=4&limit=5&tag=suggest&wait=10"]

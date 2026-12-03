@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from typing import Any
 
 from dayfile.timefmt import normalize, parse_duration
 
@@ -27,7 +28,9 @@ class FeedQuery:
     within_seconds: int | None = None
     since_seq: int | None = None
     released_after: str | None = None
-    event_id: str | None = None  # exact-id lookup; ignores the default status filter
+    as_of: str | None = None  # mid-burst: keep reading the log as it was released at this time
+    after_seq: int | None = None  # mid-burst: the last `seq` already returned
+    event_id: str | None = None  # lookup by full or short id; ignores the default status filter
     limit: int = DEFAULT_LIMIT
 
 
@@ -54,6 +57,42 @@ def parse_query(pairs: Iterable[tuple[str, str]]) -> FeedQuery:
     return q
 
 
+def set_released(q: FeedQuery, value: str) -> None:
+    """Read a released cursor: a time, or `<time>~<as of>~<seq>` inside a burst of late releases."""
+    time, *rest = value.split("~")
+    released = normalize(time)
+    if rest:
+        if len(rest) != 2 or not re.fullmatch(r"[0-9]{1,18}", rest[1]):
+            raise ValueError("not a released cursor")
+        q.as_of, q.after_seq = normalize(rest[0]), int(rest[1])
+    q.released_after = released
+
+
+def snapshot(q: FeedQuery, now: str) -> str:
+    """The release time a page is read at: the burst's own, never later than `now`."""
+    return min(q.as_of, now) if q.as_of else now
+
+
+def released_at(q: FeedQuery, seq: int, now: str) -> str:
+    """The released cursor of a reader that stopped after `seq` with more to come.
+
+    Late releases sit at or below `since_seq`. Stopping among them must record the place, or the
+    rest would be skipped; past them the plain time is enough."""
+    if q.released_after is None or q.since_seq is None or seq > q.since_seq:
+        return snapshot(q, now)
+    return f"{q.released_after}~{snapshot(q, now)}~{seq}"
+
+
+def next_cursors(
+    q: FeedQuery, events: list[dict[str, Any]], has_more: bool, now: str
+) -> tuple[int, str]:
+    """The (`since_seq`, `released_after`) that continue after this page."""
+    cursor = max([q.since_seq or 0, *(e["seq"] for e in events)])  # late releases sit lower
+    if has_more and events:
+        return cursor, released_at(q, events[-1]["seq"], now)
+    return cursor, snapshot(q, now)
+
+
 def _set_scalar(q: FeedQuery, name: str, value: str) -> None:
     if name == "within":
         try:
@@ -63,7 +102,7 @@ def _set_scalar(q: FeedQuery, name: str, value: str) -> None:
         return
     if name == "released_after":
         try:
-            q.released_after = normalize(value)
+            set_released(q, value)
         except ValueError as e:
             raise QueryError(f"released_after: {e}") from None
         return

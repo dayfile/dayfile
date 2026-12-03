@@ -7,6 +7,7 @@ Build in order. Each milestone ends with passing tests and an updated `docs/SPEC
 | Milestone | State |
 |---|---|
 | M0 to M7 | Built, tested, and documented in the spec. |
+| M19 | Suggestions from any model: MCP tools `dayfile_new_events` and `dayfile_suggest`, and `dayfile suggest`, a runner for any OpenAI-style chat endpoint (hosted or local). Built, and tried with LFM3-1.7B on a Jetson Orin Nano against a throwaway log (2026-12-02): about 5 seconds a post, but it suggests something for every post. |
 | M18 | Installable web app (PWA): manifest, a service worker that caches only the public shell, and an Android share target that opens the post form filled in. Built, and tried on an Android phone in Chrome over a tailnet. |
 | M17 | Named feeds and public feeds: saved filters at `/f/<name>`, per-feed private or public visibility, anonymous reads of public feeds limited to events labeled `public`, `dayfile feed`, admin API routes. Built. |
 | M16 | Accounts for the web app (design only, see `docs/design/m16-accounts.md`): sign-in with GitHub OAuth, invite codes, an admin API in `dayfile`, a dashboard to create and revoke tokens and see usage, export and delete. Slices 16a to 16f; 16a (accounts store, invites, operator CLI), 16b (admin API) 16c (GitHub sign-in, sessions, invite signup) and 16d (dashboard: log name, tokens, feeds) are built. Billing is out of scope. |
@@ -123,6 +124,20 @@ As built (spec §10, "Installable app"):
 Tried on an Android phone (Chrome, Galaxy S21, 2026-11-30) against a temporary hosted run behind `tailscale serve`: the app installed with the maskable icon, the worker registered and precached the offline page, and a share from Podcast Addict (which sends only `text`) became one event with the episode name as its title and the link in the body. Not yet checked: the offline page in airplane mode, a share while signed out on the phone, Firefox and Samsung Internet.
 
 Acceptance (`tests/test_pwa.py`, the share tests in `tests/test_dashboard.py`): the manifest has the required fields and every icon resolves at its stated size; `/sw.js` comes from the root as JavaScript with `no-cache`; its precache list holds only public files and its storable paths match no session page; `GET /log/post?title=…&text=…&url=…` fills the form and writes nothing; a signed-out share returns to the filled form after GitHub sign-in, and a return that is not this site's post form is ignored. A share before the log is named comes back after naming it.
+
+## M19: Suggestions from any model
+
+Tag an event `suggest` and a model may suggest one next step (`--all`: every new event). dayfile stays a tool server: the model is whatever the owner points the runner at (a hosted API, a local LFM on a Jetson, Ollama on a laptop), and no model code lives in the server.
+
+As built (spec §10, "Suggestions from any model"):
+
+- **MCP tools.** `dayfile_new_events` follows the log by cursor. `dayfile_suggest` appends a `suggestion` event that `replies-to` its target, at most one per source and event (`source.ref` `suggest:<id>`), and refuses suggestions, housekeeping and state changes as targets.
+- **Quick post.** A `source` with only a `ref` gets the token's single source id, so tools can post idempotently without knowing their source.
+- **Runner.** `dayfile suggest` speaks OpenAI-style chat completions with tool calling over `urllib`, gives the model only the read tools and `dayfile_suggest`, starts at the end of the log, long-polls for requests, saves progress after each event, and skips an event after 3 failures that are not an outage.
+- **By id.** `dayfile suggest <id>` asks once about one event; `GET /events/{id}` and `dayfile_get_event` accept short ids.
+- **Not in M19.** Showing suggestions next to their event in the web view, a Suggest button, a button to turn a suggestion into a to-do, MCP sampling (the server asking the client's model), a per-account model setting in the hosted service, models without tool calling.
+
+Acceptance (`tests/test_suggest.py`, the suggest tests in `tests/test_mcp_server.py` and `tests/test_writers.py`): a new event gets one linked suggestion; a second suggestion for it is a no-op; suggestions, housekeeping and closing events are refused as targets and never shown to the model; the first pass asks nothing; an outage loses no request; an event that keeps failing does not block later ones; untagged events are not shown without `--all`; calls to other tools are refused; the model key appears only in the Authorization header.
 
 ## Kickoff prompt for Claude Code
 

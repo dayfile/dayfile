@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from dayfile.timefmt import minus
+from dayfile.ulid import clean_id_tail
 
 if TYPE_CHECKING:
     from dayfile.render.query import FeedQuery
@@ -239,7 +240,8 @@ def query_events(
 
     With `since_seq` set, pages forward from that cursor. Without it, returns the newest page.
     With `released_after` as well, also returns events at or below the cursor whose release
-    time falls after it, so time-held events are not missed by followers.
+    time falls after it, so time-held events are not missed by followers. With `as_of` and
+    `after_seq` it continues a burst of those that did not fit on one page.
     Only events whose audience intersects `labels` are returned; no labels means no events.
     Each event carries its derived `status` at `now`.
     """
@@ -267,6 +269,9 @@ def query_events(
             # Also events at or below the cursor that were held back and released since.
             after = f"({after} OR e.visible_at > {bind(q.released_after)})"
         where.append(after)
+    if q.as_of is not None:  # the rest of a burst, as the log was released at its first page
+        where.append(f"e.visible_at <= {bind(q.as_of)}")
+        where.append(f"e.seq > {bind(q.after_seq)}")
     if q.within_seconds is not None:
         where.append(f"e.visible_at >= {bind(minus(now, q.within_seconds))}")
     if q.event_id is None and ADMIN_TAG not in q.tags and ADMIN_TAG not in q.tag_any:
@@ -286,7 +291,11 @@ def query_events(
     if q.tag_any:
         where.append("(" + " OR ".join(has_tag(bind(t)) for t in q.tag_any) + ")")
     if q.event_id is not None:
-        where.append(f"e.id = {bind(q.event_id)}")
+        if tail := clean_id_tail(q.event_id):
+            where.append(f"substr(e.id, -6) = {bind(tail[-6:])}")  # uses ix_events_tail
+            where.append(f"substr(e.id, -{len(tail)}) = {bind(tail)}")
+        else:
+            where.append(f"e.id = {bind(q.event_id)}")
     wanted = q.statuses or (list(STATE_CONDITIONS) if q.event_id else DEFAULT_STATUSES)
     where.append("(" + " OR ".join(STATE_CONDITIONS[s] for s in dict.fromkeys(wanted)) + ")")
     forward = q.since_seq is not None

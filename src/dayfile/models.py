@@ -26,9 +26,18 @@ def with_defaults(event: Any, now: str, writer_sources: frozenset[str], new_id: 
     if not isinstance(event, dict) or "sig" in event:
         return event
     filled = {"specversion": "dayfile/1", "id": new_id, "occurred_at": now}
-    if "source" not in event and len(writer_sources) == 1:
-        filled["source"] = {"id": next(iter(writer_sources))}
+    if len(writer_sources) == 1:
+        only = {"id": next(iter(writer_sources))}
+        if "source" not in event:
+            filled["source"] = only
+        elif _has_only_ref(event["source"]):
+            event = {**event, "source": {**only, **event["source"]}}
     return {**filled, **event}
+
+
+def _has_only_ref(source: Any) -> bool:
+    """True for a source object that gives a `ref` but no `id`."""
+    return isinstance(source, dict) and "ref" in source and "id" not in source
 
 
 def validate_event(event: dict[str, Any]) -> None:
