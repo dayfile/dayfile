@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.6
 
 - Suggestions from any model (M19): tag an event `suggest` and `dayfile suggest` shows it at once (or, with `--all`, every new event) to a chat model of your choice (a hosted API, or a local one such as llama.cpp or Ollama) and lets it post one suggested next step, tagged `suggestion` and linked to the event. It never creates to-dos. Assistants get two new MCP tools, `dayfile_new_events` (follow the log by cursor) and `dayfile_suggest`. See `docs/suggest.md`.
 - `dayfile suggest <id>` asks for a suggestion about one event, and `GET /events/{id}` and the `dayfile_get_event` tool accept a short id (the last 6 or more characters).
