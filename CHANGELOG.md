@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.4
+
+- Fixed: the MCP tool `dayfile_list_events` now returns events newest first, as it says it does (it returned the newest ones oldest first).
+
 ## 0.3.3
 
 - MCP: `dayfile_add_event` takes `visible_at` (schedule an event: it stays hidden until then) and `expires_at` (drop it from reads after then), so an assistant can set a reminder for later.

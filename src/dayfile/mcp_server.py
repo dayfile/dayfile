@@ -96,7 +96,7 @@ async def list_events(
     if within:
         query.append(("within", within))
     body = _ok(*await request("GET", "/events?" + urllib.parse.urlencode(query), None))
-    return body["events"]
+    return body["events"][::-1]  # the API answers oldest first
 
 
 async def get_event(request: Request, event_id: str) -> dict[str, Any]:
