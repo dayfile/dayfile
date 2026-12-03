@@ -13,7 +13,7 @@ WEB_MAY_USE = {
     "dayfile.timefmt",
     "dayfile.ulid",
 }
-WEB_ONLY_LIBS = {"jinja2", "multipart", "python_multipart"}
+WEB_ONLY_LIBS = {"jinja2", "markdown_it", "multipart", "python_multipart"}
 
 
 def imports(path: Path) -> set[str]:

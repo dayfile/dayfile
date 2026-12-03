@@ -1,12 +1,14 @@
 """Turning stored events into things that are safe to show a person."""
 
-import html
 import json
 import re
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from markdown_it import MarkdownIt
+from markdown_it.rules_block import StateBlock, table
+from markdown_it.rules_core import StateCore
 from markupsafe import Markup
 
 SAFE_SCHEMES = frozenset({"http", "https", "mailto"})
@@ -68,93 +70,55 @@ def _parse(value: str) -> datetime:
     return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
 
 
-_CODE = re.compile(r"`([^`\n]+)`")
-_LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
-_BOLD = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
-_ITALIC = re.compile(
-    r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<![\w_])_(?=\S)([^_\n]+?)(?<=\S)_(?![\w_])"
-)
-_ITEM = re.compile(r"(?:[-*+]|\d+\.)\s+(.*)")
+def _rows_fit(block: StateBlock, start: int, end: int) -> bool:
+    """False if a table's missing cells would far outnumber its pipes (short rows, huge header)."""
+    last = start
+    while last < end and not block.isEmpty(last):
+        last += 1
+    first = block.src.count("|", block.bMarks[start], block.eMarks[start])
+    pipes = block.src.count("|", block.bMarks[start], block.eMarks[last - 1])
+    return (last - start) * first <= 4 * pipes
 
 
-def _inline(text: str) -> str:
-    """Escape a run of text, then apply code, links, bold and italic; links must be web or mail."""
-    safe = html.escape(text, quote=True)
-    stash: list[str] = []
-
-    def keep(markup: str) -> str:
-        stash.append(markup)
-        return f"\x00{len(stash) - 1}\x00"
-
-    safe = _CODE.sub(lambda m: keep(f"<code>{m.group(1)}</code>"), safe)
-
-    def link(m: re.Match[str]) -> str:
-        href = safe_href(html.unescape(m.group(2)))
-        if href is None:
-            return m.group(0)
-        return keep(
-            f'<a href="{html.escape(href, quote=True)}" rel="noopener noreferrer nofollow">'
-            f"{m.group(1)}</a>"
-        )
-
-    safe = _LINK.sub(link, safe)
-    safe = _BOLD.sub(lambda m: f"<strong>{m.group(1)}</strong>", safe)
-    safe = _ITALIC.sub(lambda m: f"<em>{m.group(1) or m.group(2)}</em>", safe)
-    return re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], safe)
+def _guarded_table(block: StateBlock, start: int, end: int, silent: bool) -> bool:
+    """Parse a table unless it is padded; the cheap header check comes first, at every line."""
+    if not table(block, start, end, True):
+        return False
+    return silent or (_rows_fit(block, start, end) and table(block, start, end, False))
 
 
-def _kind(line: str) -> str:
-    if re.fullmatch(r"#{1,3}\s+.*", line):
-        return "heading"
-    if line.startswith(">"):
-        return "quote"
-    if re.fullmatch(r"\d+\.\s+.*", line):
-        return "ol"
-    if re.fullmatch(r"[-*+]\s+.*", line):
-        return "ul"
-    return "text"
+def _soften(state: StateCore) -> None:
+    """Put headings under the card's h3, and give links, tables and cells their attributes."""
+    for token in state.tokens:
+        if token.type in ("heading_open", "heading_close"):
+            token.tag = f"h{min(int(token.tag[1]) + 2, 6)}"
+        elif token.type in ("th_open", "td_open"):
+            align = str(token.attrs.pop("style", "")).removeprefix("text-align:")
+            if align in ("right", "center"):  # a class: the CSP refuses inline styles
+                token.attrSet("class", f"ta-{align}")
+        for child in token.children or ():
+            if child.type == "link_open":
+                child.attrSet("rel", "noopener noreferrer nofollow")
 
 
-def _blocks(lines: list[str]) -> list[str]:
-    """Group consecutive lines of one kind into a block, so a heading can sit right above text."""
-    out: list[str] = []
-    i = 0
-    while i < len(lines):
-        kind = _kind(lines[i])
-        j = i + 1
-        while kind != "heading" and j < len(lines) and _kind(lines[j]) == kind:
-            j += 1
-        group = lines[i:j]
-        i = j
-        if kind == "heading":
-            level = len(group[0]) - len(group[0].lstrip("#")) + 2  # h3 to h5: the card title is h3
-            out.append(f"<h{level}>{_inline(group[0].lstrip('#').strip())}</h{level}>")
-        elif kind == "quote":
-            quoted = " ".join(line.lstrip(">").strip() for line in group)
-            out.append(f"<blockquote>{_inline(quoted)}</blockquote>")
-        elif kind in ("ul", "ol"):
-            items = "".join(f"<li>{_inline(_ITEM.fullmatch(line).group(1))}</li>" for line in group)
-            out.append(f"<{kind}>{items}</{kind}>")
-        else:
-            out.append("<p>" + "<br>".join(_inline(line) for line in group) + "</p>")
-    return out
+def _parser() -> MarkdownIt:
+    """Build the parser: raw HTML and images off, every line break kept, safe links only."""
+    md = MarkdownIt("commonmark", {"html": False, "breaks": True})
+    md.enable(["table", "strikethrough"])
+    # Mail and plain-text bodies: an indented line, `--` under a name or `[x]: y` is just text.
+    md.disable(["code", "lheading", "reference", "image", "html_block", "html_inline"])
+    md.validateLink = lambda url: safe_href(url) is not None
+    md.block.ruler.at("table", _guarded_table, {"alt": ["paragraph", "reference"]})
+    md.core.ruler.push("soften", _soften)
+    md.add_render_rule("table_open", lambda *_: _TABLE_OPEN)
+    md.add_render_rule("table_close", lambda *_: "</table></div>\n")
+    return md
+
+
+_TABLE_OPEN = '<div class="table-wrap" role="region" aria-label="Table" tabindex="0"><table>\n'
+_MARKDOWN = _parser()
 
 
 def markdown(text: Any) -> Markup:
-    """Render a small, safe subset of Markdown: paragraphs, headings, lists, quotes, code, links.
-
-    Everything is HTML-escaped first, so nothing a sender writes can add markup or script, and a
-    link is made only for http, https or mailto addresses.
-    """
-    source = str(text or "").replace("\r\n", "\n")
-    out: list[str] = []
-    for index, part in enumerate(
-        re.split(r"^```[^\n]*\n(.*?)^```[ \t]*$", source, flags=re.S | re.M)
-    ):
-        if index % 2:  # the inside of a fenced code block
-            out.append(f"<pre><code>{html.escape(part.rstrip(chr(10)))}</code></pre>")
-            continue
-        for chunk in re.split(r"\n\s*\n", part.strip("\n")):
-            lines = [line.rstrip() for line in chunk.split("\n") if line.strip()]
-            out.extend(_blocks(lines))
-    return Markup("".join(out))
+    """Render an untrusted body as Markdown: raw HTML is escaped, links are web or mail only."""
+    return Markup(_MARKDOWN.render(str(text or "")))
