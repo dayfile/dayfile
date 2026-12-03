@@ -246,7 +246,7 @@ def build_server(request: Request) -> Any:
     @server.tool(annotations=read_only)
     @guarded
     async def dayfile_get_event(id: str) -> dict[str, Any]:
-        """Get one event by its id."""
+        """Get one event by its id (the full id or its last 6 or more characters)."""
         return await get_event(request, id)
 
     @server.tool(annotations=read_only)

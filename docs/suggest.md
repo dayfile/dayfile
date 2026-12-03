@@ -30,6 +30,16 @@ Start the runner before you tag anything: its first run only notes where the log
 
 If the model is down, requests wait. If one event fails three times for another reason, it is skipped and logged. The cursor is kept in `dayfile-suggest.json` (`--state` to move it). Use `--mcp-url https://myname.dayfile.cloud/mcp` to go through the hosted MCP endpoint instead of running the tools locally.
 
+## Ask about one event
+
+To ask about any event, old or new, tagged or not, give its id. The short id shown in the web view is enough:
+
+```bash
+dayfile suggest k3f9xz
+```
+
+It asks the model once, prints the result and stops. Each event gets one suggestion per source, so asking again prints the first one. It does not affect a runner that is following the log.
+
 ## Where the model can live
 
 | Where | `DAYFILE_MODEL_URL` | Notes |

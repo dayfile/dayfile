@@ -395,3 +395,78 @@ def test_the_cli_refuses_model_options_that_are_not_a_json_object(monkeypatch, c
     argv = ["suggest", "--once", "--model-url", "http://x/v1", "--model", "m"]
     assert main([*argv, "--model-options", bad]) == 2
     assert "JSON object" in capsys.readouterr().err
+
+
+# --- dayfile suggest <id> ---------------------------------------------------------
+
+
+def one(request_fn, event_id, model, log):
+    return run(s.suggest_one(opener(request_fn), event_id, CFG, post=model, log=log.append))
+
+
+@pytest.mark.parametrize("short", [False, True])
+def test_one_event_gets_a_suggestion_by_id_without_the_tag(request_fn, short):
+    post, log = add(request_fn, "Car makes a noise", ()), []
+    wanted = post["id"][-6:].lower() if short else post["id"]
+    assert one(request_fn, wanted, FakeModel(suggest_for("Book a garage")), log) == 0
+    found = run(m.list_events(request_fn, ["suggestion"], None, None, 20))
+    assert found[0]["refs"] == [{"rel": "replies-to", "id": post["id"]}]
+    assert log == [f"suggested for {post['id']}: Book a garage"]
+
+
+def test_asking_again_for_one_event_reports_the_first_suggestion(request_fn):
+    post, log = add(request_fn, "Car makes a noise", ()), []
+    one(request_fn, post["id"], FakeModel(suggest_for("Book a garage")), log)
+    assert one(request_fn, post["id"], FakeModel(suggest_for("Sell it")), log) == 0
+    assert log[-1] == f"already suggested for {post['id']}: Book a garage"
+    assert len(run(m.list_events(request_fn, ["suggestion"], None, None, 20))) == 1
+
+
+def test_one_event_with_nothing_to_suggest(request_fn):
+    post, log = add(request_fn, "Nice weather", ()), []
+    assert one(request_fn, post["id"], FakeModel(lambda b: text("none")), log) == 0
+    assert log == [f"none for {post['id']}"]
+
+
+def test_one_event_that_takes_no_suggestions_never_reaches_the_model(request_fn):
+    post, log, model = add(request_fn, "internal", ("heartbeat",)), [], FakeModel()
+    assert one(request_fn, post["id"], model, log) == 1
+    assert model.requests == [] and "no suggestions" in log[0]
+
+
+def test_one_unknown_event_or_a_failing_model_is_an_error(request_fn):
+    log = []
+    assert one(request_fn, "ZZZZZZ", FakeModel(), log) == 1 and "404" in log[0]
+    post = add(request_fn, "x", ())
+
+    def down(*a):
+        raise s.ModelError(f"refused {CFG.key}", outage=True)
+
+    assert one(request_fn, post["id"], down, log) == 1
+    assert "refused" in log[1] and CFG.key not in log[1]
+
+
+@pytest.mark.parametrize("flag", ["--all", "--once"])
+def test_the_cli_refuses_an_id_with_flags_that_follow_the_log(capsys, flag):
+    from dayfile.cli import main
+
+    assert main(["suggest", "ABCDEF", flag]) == 2
+    assert flag in capsys.readouterr().err
+
+
+def test_the_cli_runs_one_event_and_leaves_the_state_file_alone(monkeypatch, tmp_path):
+    from dayfile.cli import main
+
+    seen = []
+
+    async def fake(open_client, event_id, cfg):
+        seen.append((event_id, cfg.model))
+        return 0
+
+    monkeypatch.setattr(s, "suggest_one", fake)
+    monkeypatch.setenv("DAYFILE_READ_TOKEN", "r")
+    monkeypatch.setenv("DAYFILE_WRITE_TOKEN", "w")
+    state = tmp_path / "s.json"
+    argv = ["suggest", "abc123", "--model-url", "http://x/v1", "--model", "m"]
+    assert main([*argv, "--state", str(state)]) == 0
+    assert seen == [("abc123", "m")] and not state.exists()

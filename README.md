@@ -101,7 +101,7 @@ See the JSON API section of [docs/SPEC.md](https://github.com/dayfile/dayfile/bl
 | `dayfile gen weather\|digest` | generators that write ordinary events back to the log |
 | `dayfile key create\|list\|import` | signing keys (`add --sign`) |
 | `dayfile mcp` | MCP server on stdio for AI assistants (`pip install dayfile[mcp]`); see below |
-| `dayfile suggest` | have any chat model suggest a next step for events tagged `suggest` (`dayfile[mcp]`); see [docs/suggest.md](https://github.com/dayfile/dayfile/blob/master/docs/suggest.md) |
+| `dayfile suggest` | have any chat model suggest a next step for events tagged `suggest`, or for one event with `dayfile suggest <id>` (`dayfile[mcp]`); see [docs/suggest.md](https://github.com/dayfile/dayfile/blob/master/docs/suggest.md) |
 | `dayfile backup DEST` | consistent online copy of the database |
 | `dayfile tenant ...` | managed-service operations: create, suspend, limit, usage (see [docs/CLOUD.md](https://github.com/dayfile/dayfile/blob/master/docs/CLOUD.md)) |
 

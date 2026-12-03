@@ -195,6 +195,37 @@ def test_malformed_id_is_404_not_500(client):
     assert client.get("/events/" + "x" * 5000).status_code == 404
 
 
+def test_get_one_event_by_its_short_id(client):
+    client.post("/events", json=[ev(1), ev(2)])
+    for short in (eid(1)[-6:], eid(1)[-6:].lower(), eid(1)[-12:]):
+        r = client.get(f"/events/{short}")
+        assert r.status_code == 200 and r.json()["id"] == eid(1)
+    assert client.get(f"/events/{eid(1)[-5:]}").status_code == 404  # too short
+
+
+def test_an_ambiguous_short_id_is_409(client):
+    client.post("/events", json=[ev(1), ev(2, id="01ZZZZZZZZZZZZZZZZZZ" + eid(1)[-6:])])
+    r = client.get(f"/events/{eid(1)[-6:]}")
+    assert r.status_code == 409 and "more characters" in r.json()["error"]
+    assert client.get(f"/events/{eid(1)}").json()["title"] == "e1"
+
+
+def test_a_short_id_finds_only_what_the_caller_may_read(db_path, clock):
+    owner = authed_client(db_path, clock=clock, labels=("self",))
+    same_end = "01ZZZZZZZZZZZZZZZZZZ" + eid(1)[-6:]
+    owner.post(
+        "/events",
+        json=[
+            ev(1),
+            ev(2, id=same_end, audience=["family"]),  # hidden, so not a second match
+            ev(3, visible_at="2026-11-06T13:00:00Z"),
+        ],
+    )
+    assert owner.get(f"/events/{eid(1)[-6:]}").json()["id"] == eid(1)
+    r = owner.get(f"/events/{eid(3)[-6:]}")
+    assert r.status_code == 404 and r.json() == {"error": "not found"}
+
+
 # --- long-poll ------------------------------------------------------------------
 
 

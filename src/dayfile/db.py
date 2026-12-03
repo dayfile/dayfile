@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from dayfile.timefmt import minus
+from dayfile.ulid import clean_id_tail
 
 if TYPE_CHECKING:
     from dayfile.render.query import FeedQuery
@@ -290,7 +291,11 @@ def query_events(
     if q.tag_any:
         where.append("(" + " OR ".join(has_tag(bind(t)) for t in q.tag_any) + ")")
     if q.event_id is not None:
-        where.append(f"e.id = {bind(q.event_id)}")
+        if tail := clean_id_tail(q.event_id):
+            where.append(f"substr(e.id, -6) = {bind(tail[-6:])}")  # uses ix_events_tail
+            where.append(f"substr(e.id, -{len(tail)}) = {bind(tail)}")
+        else:
+            where.append(f"e.id = {bind(q.event_id)}")
     wanted = q.statuses or (list(STATE_CONDITIONS) if q.event_id else DEFAULT_STATUSES)
     where.append("(" + " OR ".join(STATE_CONDITIONS[s] for s in dict.fromkeys(wanted)) + ")")
     forward = q.since_seq is not None

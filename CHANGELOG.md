@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Suggestions from any model (M19): tag an event `suggest` and `dayfile suggest` shows it at once (or, with `--all`, every new event) to a chat model of your choice (a hosted API, or a local one such as llama.cpp or Ollama) and lets it post one suggested next step, tagged `suggestion` and linked to the event. It never creates to-dos. Assistants get two new MCP tools, `dayfile_new_events` (follow the log by cursor) and `dayfile_suggest`. See `docs/suggest.md`.
+- `dayfile suggest <id>` asks for a suggestion about one event, and `GET /events/{id}` and the `dayfile_get_event` tool accept a short id (the last 6 or more characters).
 - A post whose `source` gives only a `ref` now gets the write token's source id, as a post with no `source` already did.
 - Followers no longer lose events when more scheduled events are released at once than fit on one page, or when a stream drops partway through them. In that case `released_cursor` is a longer value than a time: pass it back unchanged.
 - Web: event bodies in the Log are rendered as full Markdown: tables (which scroll sideways on narrow screens), nested lists, strikethrough and rules now work. Raw HTML and unsafe links are still refused. The `web` extra now needs `markdown-it-py`. A NUL character in a body no longer breaks the page.

@@ -406,6 +406,8 @@ def create_app(
         )
         if not events:
             return _error(404, "not found", PRIVATE)
+        if len(events) > 1:
+            return _error(409, "more than one event ends in that; give more characters", PRIVATE)
         return _json_response(request, who, "event", events[0], events, events[0]["seq"], False)
 
     @app.api_route("/healthz", methods=["GET", "HEAD"])

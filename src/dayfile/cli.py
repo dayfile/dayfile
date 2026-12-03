@@ -98,6 +98,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "suggest",
         help="have a chat model suggest a next step for events tagged suggest (dayfile[mcp])",
     )
+    sg.add_argument(
+        "id",
+        nargs="?",
+        help="ask once about this event (full id, or its last 6 or more characters)",
+    )
     sg.add_argument("--model-url", help="OpenAI-style base URL ending in /v1 ($DAYFILE_MODEL_URL)")
     sg.add_argument("--model", help="model name at that endpoint ($DAYFILE_MODEL)")
     sg.add_argument(

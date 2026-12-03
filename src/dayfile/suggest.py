@@ -147,7 +147,7 @@ def describe(event: dict[str, Any]) -> str:
 async def consider(
     event: dict[str, Any], client: Any, tools: list[Any], cfg: ModelConfig, post: Post
 ) -> str | None:
-    """Show one event to the model and run its tool calls; returns the suggestion's title."""
+    """Show one event to the model and run its tool calls; returns a log line if it suggested."""
     messages: list[Any] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": describe(event)},
@@ -160,9 +160,9 @@ async def consider(
             break
         messages.append({k: v for k, v in reply.items() if k in ("role", "content", "tool_calls")})
         for call in calls:
-            text, title, failed = await run_call(client, call, event["id"])
-            if title is not None:
-                return title
+            text, saved, failed = await run_call(client, call, event["id"])
+            if saved is not None:
+                return saved
             refused = text if failed else refused
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": text})
     if refused:
@@ -173,7 +173,7 @@ async def consider(
 async def run_call(
     client: Any, call: dict[str, Any], event_id: str
 ) -> tuple[str, str | None, bool]:
-    """Run one allowed tool call: its text, the title if it suggested, if a suggestion failed.
+    """Run one allowed tool call: its text, a log line if it suggested, if a suggestion failed.
 
     A suggestion always goes to `event_id`, the event being shown, whatever id the model gave."""
     fn = call.get("function") or {}
@@ -191,8 +191,15 @@ async def run_call(
     if suggesting:
         args = {**args, "event_id": event_id}
     result = await client.call_tool(name, args)
-    title = str(args.get("title", "")) if suggesting and not result.is_error else None
-    return result_text(result), title, suggesting and result.is_error
+    saved = saved_as(result, event_id) if suggesting and not result.is_error else None
+    return result_text(result), saved, suggesting and result.is_error
+
+
+def saved_as(result: Any, event_id: str) -> str:
+    """The log line for a saved suggestion, or for the earlier one that stands in its place."""
+    stored = json_of(result)
+    verb = "suggested" if stored["new"] else "already suggested"
+    return f"{verb} for {event_id}: {stored['suggestion']['title']}"
 
 
 async def run_once(
@@ -239,7 +246,7 @@ async def handle(
     """Consider one event and record the outcome; after MAX_TRIES failures it is skipped."""
     event_id = event["id"]
     try:
-        title = await consider(event, client, tools, cfg, post)
+        saved = await consider(event, client, tools, cfg, post)
     except Exception as e:
         if isinstance(e, ModelError) and e.outage:
             raise
@@ -249,7 +256,7 @@ async def handle(
             raise RuntimeError(f"{event_id} failed ({tries} of {MAX_TRIES}): {e}") from e
         log(f"skipped {event_id} after {tries} failures: {e}")
     else:
-        log(f"suggested for {event_id}: {title}" if title is not None else f"none for {event_id}")
+        log(saved or f"none for {event_id}")
     cursor.done.append(event_id)
     save(cursor)
 
@@ -376,8 +383,43 @@ async def one_pass(
         raise failure
 
 
+async def suggest_one(
+    open_client: Callable[[], AbstractAsyncContextManager[Any]],
+    event_id: str,
+    cfg: ModelConfig,
+    post: Post = http_post,
+    log: Callable[[str], None] = to_stderr,
+) -> int:
+    """Ask once about one event, by full or short id; returns the exit code. Keeps no cursor."""
+    line, code = "", 0
+    try:
+        async with open_client() as client:
+            try:
+                line = await ask_about(client, event_id, cfg, post)
+            except Exception as e:  # reported after the client closes, not wrapped by it
+                line, code = f"failed: {e}", 1
+    except Exception as e:
+        line, code = f"failed: {e}", 1
+    log(line.replace(cfg.key, "[key]") if cfg.key else line)
+    return code
+
+
+async def ask_about(client: Any, event_id: str, cfg: ModelConfig, post: Post) -> str:
+    """Find one event, show it to the model and return the line to log."""
+    event = json_of(await client.call_tool("dayfile_get_event", {"id": event_id}))
+    if reason := suggestable(event):
+        raise RuntimeError(reason)
+    listed = (await client.list_tools()).tools
+    tools = [as_function(t) for t in listed if t.name in MODEL_TOOLS]
+    return await consider(event, client, tools, cfg, post) or f"none for {event['id']}"
+
+
 def main(args: Any) -> int:
     """Run `dayfile suggest` from parsed CLI arguments and the environment."""
+    for flag in ("all", "once"):
+        if args.id and getattr(args, flag):
+            print(f"--{flag} follows the log and cannot be used with an id", file=sys.stderr)
+            return 2
     model_url = args.model_url or os.environ.get("DAYFILE_MODEL_URL")
     model = args.model or os.environ.get("DAYFILE_MODEL")
     if not (model_url and model):
@@ -400,6 +442,8 @@ def main(args: Any) -> int:
     cfg = ModelConfig(model_url, model, key, args.timeout, options)
     url = os.environ.get("DAYFILE_URL", "http://127.0.0.1:8000")
     mcp_url = args.mcp_url or os.environ.get("DAYFILE_MCP_URL")
+    if args.id:
+        return asyncio.run(suggest_one(lambda: connect(mcp_url, url, read, write), args.id, cfg))
     asyncio.run(
         follow(
             lambda: connect(mcp_url, url, read, write),

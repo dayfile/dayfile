@@ -30,7 +30,7 @@ class FeedQuery:
     released_after: str | None = None
     as_of: str | None = None  # mid-burst: keep reading the log as it was released at this time
     after_seq: int | None = None  # mid-burst: the last `seq` already returned
-    event_id: str | None = None  # exact-id lookup; ignores the default status filter
+    event_id: str | None = None  # lookup by full or short id; ignores the default status filter
     limit: int = DEFAULT_LIMIT
 
 
