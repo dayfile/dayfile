@@ -20,7 +20,7 @@ Build in order. Each milestone ends with passing tests and an updated `docs/SPEC
 | M10 | Operations: `/healthz`, `dayfile backup`, Docker and Caddy deployment, AGPL-3.0 licensing. |
 | M9e | Atom cursors and a per-token write rate limit. |
 | M9d | Reversible lifecycle: retracting a completion re-opens its target; cycles resolved by earliest event (open question 7 closed). |
-| M9c | IMAP IDLE and a persisted UID cursor for email-in. Email-in was removed after 0.3.0. |
+| M9c | IMAP IDLE and a persisted UID cursor for email-in. Email-in was removed in 0.3.1. |
 | M9b | Release cursor: seq followers no longer miss time-released events (spec §3 Query, open question 6 closed). |
 | M9a | Write credentials for `POST /events` (see spec §5). |
 | M8 | Partly built: CloudEvents import and export, and the `WWW-Authenticate: Feed` challenge with a `rel="authorization"` link. |
@@ -47,7 +47,7 @@ Acceptance:
 - `POST /events` accepts one event or a JSON array. Fills defaults (`visible_at`, `audience`), validates, inserts atomically, returns stored events with `seq`.
 - Idempotency on `(source.id, source.ref)`.
 - CLI: `dayfile add "title" --tag admin --due 2026-11-14 --visible-at ...` generates a ULID and posts it.
-- Email-in (removed after 0.3.0): IMAP poller. Subject becomes `title`, body becomes `body`, `source.ref` is a hash of `Message-ID`. A subject prefix `todo:` adds the tag `todo`. This path also receives SMS when Google Voice forwards texts to email.
+- Email-in (removed in 0.3.1): IMAP poller. Subject becomes `title`, body becomes `body`, `source.ref` is a hash of `Message-ID`. A subject prefix `todo:` adds the tag `todo`. This path also receives SMS when Google Voice forwards texts to email.
 
 Acceptance: ingesting `examples/events.jsonl` twice yields 8 rows. A malformed event returns 422 with the schema error and writes nothing.
 
