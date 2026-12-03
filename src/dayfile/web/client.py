@@ -40,6 +40,11 @@ class Lookup(Protocol):
         """Return the API's answer, never raising for a network or HTTP failure."""
 
 
+def _host(slug: str, base_domain: str) -> dict[str, str]:
+    """Name the tenant by Host header; with no domain (one self-hosted log) keep the URL's own."""
+    return {"Host": f"{slug}.{base_domain}"} if base_domain else {}
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args: Any, **kwargs: Any) -> None:
         return None  # a redirect is an answer, not somewhere to go next
@@ -58,7 +63,7 @@ def http_fetch(api_url: str, base_domain: str, timeout: float = 10.0) -> Fetch:
         request = urllib.request.Request(
             f"{root}/events?{urllib.parse.urlencode(params)}",
             headers={
-                "Host": f"{slug}.{base_domain}",
+                **_host(slug, base_domain),
                 "Authorization": f"Bearer {token}",
                 "Accept": "application/json",
             },
@@ -91,7 +96,7 @@ def http_post(api_url: str, base_domain: str, timeout: float = 10.0) -> Post:
             data=json.dumps(event).encode(),
             method="POST",
             headers={
-                "Host": f"{slug}.{base_domain}",
+                **_host(slug, base_domain),
                 "Authorization": f"Bearer {token}",
                 "Content-Type": "application/json",
                 "Accept": "application/json",
@@ -121,7 +126,7 @@ def http_lookup(api_url: str, base_domain: str, timeout: float = 10.0) -> Lookup
         request = urllib.request.Request(
             f"{root}/events/{urllib.parse.quote(event_id, safe='')}",
             headers={
-                "Host": f"{slug}.{base_domain}",
+                **_host(slug, base_domain),
                 "Authorization": f"Bearer {token}",
                 "Accept": "application/json",
             },

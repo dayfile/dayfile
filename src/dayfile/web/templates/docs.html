@@ -175,6 +175,16 @@ log("Deployed v1.8", tags=["deploy"])</code></pre>
 </ul>
 <p>Apps you connect by signing in are listed under <a href="/account/tokens">Tokens</a>, where you can disconnect them at any time.</p>
 
+<h2>Command line</h2>
+<p><code>pip install dayfile</code> installs a small client with no other packages. Make a read token and a write token (source <code>adapter:cli</code>) under Tokens, then:</p>
+<pre><code>export DAYFILE_URL=https://USERNAME.{{ base_domain }}
+export DAYFILE_READ_TOKEN=READ_TOKEN DAYFILE_WRITE_TOKEN=WRITE_TOKEN
+
+dayfile add "Renew the domain" --todo
+dayfile list --status open
+dayfile show ID
+dayfile close ID --note "Renewed."</code></pre>
+
 <h2>Limits</h2>
 <ul>
 <li><strong>Writes:</strong> 60 events per minute per write token on dayfile.app (self-hosted default: 600).</li>

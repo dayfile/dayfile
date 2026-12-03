@@ -15,7 +15,7 @@ it. `FROM=<path or git URL>` tries a checkout instead of PyPI. Needs Python 3.11
 ## 2. Run it by hand
 
 ```
-pip install "dayfile[web]"            # drop [web] if you do not want the web view; add "dayfile[mcp]" for the assistant server
+pip install "dayfile[web]"            # or "dayfile[server]" without the web view; add "dayfile[mcp]" for the assistant server
 export DAYFILE_DB=~/dayfile.db        # the log file; any path you like, it is created on first use
 dayfile token create --labels self    # prints feed URLs once; the long part after /t/ is your read token
 dayfile add --db "$DAYFILE_DB" "hello"
