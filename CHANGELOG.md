@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- **Breaking:** `pip install dayfile` is now the command line client only, with no dependencies. A server needs `pip install "dayfile[server]"`; `dayfile[web]` includes it, so web view installs and the Docker setup keep working. A command that needs an extra says which.
+- New commands: `dayfile list` and `dayfile show` read a log from a server or a database file; `dayfile serve` runs the API; `dayfile web` runs the web view of one log, local or remote, on your machine.
+- The self-hosted web view now sends the server's own `Host`, so it can point at a server behind a proxy that routes by name.
+- The command line client no longer follows redirects (a token stays with the host you named), and reports a non-JSON error answer instead of crashing. `--url` may follow the command.
+
 ## 0.2.6
 
 - Suggestions from any model (M19): tag an event `suggest` and `dayfile suggest` shows it at once (or, with `--all`, every new event) to a chat model of your choice (a hosted API, or a local one such as llama.cpp or Ollama) and lets it post one suggested next step, tagged `suggestion` and linked to the event. It never creates to-dos. Assistants get two new MCP tools, `dayfile_new_events` (follow the log by cursor) and `dayfile_suggest`. See `docs/suggest.md`.

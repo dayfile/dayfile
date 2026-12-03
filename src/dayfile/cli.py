@@ -1,21 +1,60 @@
-"""Command line client: `dayfile add "title" ...` posts an event to the server."""
+"""Command line: a client for a dayfile server, plus operator commands on a local database.
+
+The client commands use only the standard library, so `pip install dayfile` brings nothing else.
+Everything that serves or opens a database needs an extra (`dayfile[server]` or `dayfile[web]`).
+"""
 
 import argparse
+import importlib
 import json
 import logging
 import os
 import sys
-import urllib.error
-import urllib.request
+import urllib.parse
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from dayfile import remote
+from dayfile.remote import env_token
 from dayfile.tenancy import copy_database
 from dayfile.timefmt import normalize, now
 from dayfile.ulid import new_ulid
 
 Poster = Callable[[str, list[dict[str, Any]]], tuple[int, Any]]
+Getter = Callable[[str], tuple[int, Any]]
+
+SERVER_LIBS = ("fastapi", "uvicorn", "jsonschema", "cryptography", "rfc8785")
+WEB_LIBS = ("jinja2", "markdown_it", "python_multipart")
+
+
+def _url_option(parser: argparse.ArgumentParser) -> None:
+    """Let `--url` follow the command as well as precede it."""
+    parser.add_argument("--url", default=argparse.SUPPRESS, help="server address ($DAYFILE_URL)")
+
+
+def _client_parsers(sub: Any) -> None:
+    """Add `list`, `show`, `serve` and `web`."""
+    ls = sub.add_parser("list", help="show events, newest first")
+    ls.add_argument("--tag", action="append", default=[], help="require this tag; repeatable")
+    ls.add_argument("--status", help="open, closed, superseded, retracted or none")
+    ls.add_argument("--within", help="only the last 7d, 12h, ...")
+    ls.add_argument("--limit", type=int, default=20)
+    show = sub.add_parser("show", help="show one event in full")
+    show.add_argument("id", help="the full id, or its last 6 or more characters")
+    for p in (ls, show):
+        _url_option(p)
+        p.add_argument("--json", action="store_true", help="print the events as JSON")
+        p.add_argument("--db", default=None, help="read this database file (operator mode)")
+    serve = sub.add_parser("serve", help="run the API and feeds (dayfile[server])")
+    serve.add_argument("--db", default=None, help="database file ($DAYFILE_DB, else dayfile.db)")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    web = sub.add_parser("web", help="run the web view of one log on this machine (dayfile[web])")
+    _url_option(web)
+    web.add_argument("--host", default="127.0.0.1")
+    web.add_argument("--port", type=int, default=8001)
+    web.add_argument("--write-token-file", help="turn on closing to-dos with this write token")
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -61,6 +100,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             default=None,
             help="write straight to this database file instead of posting to --url (operator mode)",
         )
+    _client_parsers(sub)
+    for name in ("add", "close", "retract"):
+        _url_option(sub.choices[name])
     poll = sub.add_parser("poll-email", help="poll a Gmail folder and ingest into the database")
     poll.add_argument("--folder", default="SMS")
     poll.add_argument(
@@ -264,22 +306,9 @@ def build_close_event(args: argparse.Namespace) -> dict[str, Any]:
     return ev
 
 
-def env_token(name: str) -> str | None:
-    """Return the token in environment variable `name`, trimmed, or None if it is empty."""
-    return (os.environ.get(name) or "").strip() or None
-
-
 def post_events(url: str, events: list[dict[str, Any]]) -> tuple[int, Any]:
     """POST events as JSON, bearing $DAYFILE_WRITE_TOKEN if set; return status and body."""
-    headers = {"Content-Type": "application/json"}
-    if token := env_token("DAYFILE_WRITE_TOKEN"):
-        headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, json.dumps(events).encode(), headers)
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return resp.status, json.load(resp)
-    except urllib.error.HTTPError as e:
-        return e.code, json.load(e)
+    return remote.call(url, env_token("DAYFILE_WRITE_TOKEN"), events)
 
 
 def _heartbeat(args: argparse.Namespace) -> int:
@@ -326,9 +355,32 @@ def main(
     argv: Sequence[str] | None = None,
     post: Poster = post_events,
     publish: Callable[[str, dict[str, Any]], None] | None = None,
+    get: Getter = remote.get_json,
 ) -> int:
     """Entry point; returns the process exit code."""
     args = parse_args(argv)
+    try:
+        return _run(args, post, publish, get)
+    except ModuleNotFoundError as e:
+        missing = (e.name or "").split(".")[0]
+        extra = "web" if missing in WEB_LIBS else "server" if missing in SERVER_LIBS else None
+        if extra is None:
+            raise
+        print(f'dayfile: {args.command} needs `pip install "dayfile[{extra}]"`', file=sys.stderr)
+        return 1
+
+
+def _run(
+    args: argparse.Namespace,
+    post: Poster,
+    publish: Callable[[str, dict[str, Any]], None] | None,
+    get: Getter,
+) -> int:
+    """Carry out one parsed command."""
+    if args.command in ("list", "show"):
+        return _read(args, get)
+    if args.command in ("serve", "web"):
+        return _start(args)
     if args.command in ("mcp", "suggest"):
         return _mcp(args)
     if args.command == "heartbeat":
@@ -370,11 +422,105 @@ def main(
     except OSError as e:
         print(f"dayfile: cannot reach {args.url}: {e}", file=sys.stderr)
         return 1
-    if status >= 400:
-        print(f"dayfile: {status}: {body.get('error', body)}", file=sys.stderr)
+    if status >= 300:
+        _refused(status, body)
         return 1
     stored = body[0] if isinstance(body, list) else body
     print(f"{stored['id']} seq {stored['seq']}")
+    return 0
+
+
+def _refused(status: int, body: Any) -> None:
+    said = body.get("error", body) if isinstance(body, dict) else body
+    print(remote.printable(f"dayfile: {status}: {said}"), file=sys.stderr)
+
+
+def _read(args: argparse.Namespace, get: Getter) -> int:
+    """`list` and `show`: from a local database, or from the server with a read token."""
+    if args.command == "list":
+        pairs = [("limit", str(args.limit)), *(("tag", t) for t in args.tag)]
+        pairs += [(n, v) for n, v in (("status", args.status), ("within", args.within)) if v]
+    if args.db:
+        found = _read_db(args.db, args.command, pairs if args.command == "list" else args.id)
+        if found is None:
+            return 1
+    else:
+        tail = (
+            "?" + urllib.parse.urlencode(pairs)
+            if args.command == "list"
+            else "/" + urllib.parse.quote(args.id, safe="")
+        )
+        try:
+            status, body = get(f"{args.url.rstrip('/')}/events{tail}")
+        except OSError as e:
+            print(f"dayfile: cannot reach {args.url}: {e}", file=sys.stderr)
+            return 1
+        if status != 200:
+            _refused(status, body)
+            if status in (401, 403):
+                print("dayfile: set DAYFILE_READ_TOKEN to a read token", file=sys.stderr)
+            return 1
+        found = body["events"][::-1] if args.command == "list" else [body]
+    if args.json:
+        print(json.dumps(found if args.command == "list" else found[0], indent=2))
+    elif args.command == "list":
+        for event in found:
+            print(remote.line(event))
+    else:
+        print(remote.detail(found[0]))
+    return 0
+
+
+def _read_db(path: str, command: str, wanted: Any) -> list[dict[str, Any]] | None:
+    """The events `list` (newest first) or `show` asks for, straight from a database file."""
+    from dayfile import db
+    from dayfile.render.query import FeedQuery, QueryError, parse_query
+
+    if not Path(path).is_file():
+        print(f"dayfile: no database at {path}", file=sys.stderr)
+        return None
+    conn = db.connect(path)
+    try:
+        # The operator owns the file, so every audience label in it is theirs to read.
+        labels = {r[0] for r in conn.execute("SELECT DISTINCT label FROM event_audience")}
+        query = parse_query(wanted) if command == "list" else FeedQuery(event_id=wanted)
+        events = db.query_events(conn, query, now(), labels)[0]
+    except QueryError as e:
+        print(f"dayfile: {e}", file=sys.stderr)
+        return None
+    finally:
+        conn.close()
+    if command == "show" and len(events) != 1:
+        problem = "not found" if not events else "more than one event ends in that"
+        print(f"dayfile: {problem}", file=sys.stderr)
+        return None
+    return events[::-1]
+
+
+def _start(args: argparse.Namespace) -> int:
+    """`serve` the API, or the `web` view of one log, in the foreground."""
+    for name in (*WEB_LIBS, *SERVER_LIBS) if args.command == "web" else SERVER_LIBS:
+        importlib.import_module(name)  # fail here, with the extra to install, not inside uvicorn
+    import uvicorn
+
+    if args.command == "serve":
+        if args.db:
+            os.environ["DAYFILE_DB"] = args.db
+        uvicorn.run("dayfile.app:app", host=args.host, port=args.port)
+        return 0
+    # Named for uvicorn, never imported here: the core does not depend on the web app.
+    os.environ["DAYFILE_SINGLE_LOG"] = "1"
+    os.environ["DAYFILE_API_URL"] = args.url
+    if args.write_token_file:
+        os.environ["DAYFILE_WRITE_TOKEN_FILE"] = args.write_token_file
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print(
+            "dayfile: over plain http from another machine, sign-in needs"
+            " DAYFILE_INSECURE_COOKIES=1 (trusted networks only)",
+            file=sys.stderr,
+        )
+    print(f"web view of {args.url} on http://{args.host}:{args.port}", file=sys.stderr)
+    uvicorn.run("dayfile.web:app", host=args.host, port=args.port)
     return 0
 
 

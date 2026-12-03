@@ -243,62 +243,82 @@ wheels = [
 
 [[package]]
 name = "dayfile"
-version = "0.2.6"
+version = "0.3.0"
 source = { editable = "." }
-dependencies = [
+
+[package.optional-dependencies]
+mcp = [
+    { name = "mcp" },
+]
+server = [
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "jsonschema" },
     { name = "rfc8785" },
     { name = "uvicorn" },
 ]
-
-[package.optional-dependencies]
-mcp = [
-    { name = "mcp" },
-]
 web = [
+    { name = "cryptography" },
+    { name = "fastapi" },
     { name = "jinja2" },
+    { name = "jsonschema" },
     { name = "markdown-it-py" },
     { name = "python-multipart" },
+    { name = "rfc8785" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "cryptography" },
+    { name = "fastapi" },
     { name = "httpx" },
     { name = "jinja2" },
+    { name = "jsonschema" },
     { name = "markdown-it-py" },
     { name = "mcp" },
     { name = "pytest" },
     { name = "python-multipart" },
     { name = "pyyaml" },
+    { name = "rfc8785" },
     { name = "ruff" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "cryptography", specifier = ">=50.0.2" },
-    { name = "fastapi", specifier = ">=0.162.0" },
+    { name = "cryptography", marker = "extra == 'server'", specifier = ">=50.0.2" },
+    { name = "cryptography", marker = "extra == 'web'", specifier = ">=50.0.2" },
+    { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.162.0" },
+    { name = "fastapi", marker = "extra == 'web'", specifier = ">=0.162.0" },
     { name = "jinja2", marker = "extra == 'web'", specifier = ">=3.1.6" },
-    { name = "jsonschema", specifier = ">=4.21" },
+    { name = "jsonschema", marker = "extra == 'server'", specifier = ">=4.21" },
+    { name = "jsonschema", marker = "extra == 'web'", specifier = ">=4.21" },
     { name = "markdown-it-py", marker = "extra == 'web'", specifier = ">=4" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3" },
     { name = "python-multipart", marker = "extra == 'web'", specifier = ">=0.0.33" },
-    { name = "rfc8785", specifier = ">=0.1.4" },
-    { name = "uvicorn", specifier = ">=0.54.0" },
+    { name = "rfc8785", marker = "extra == 'server'", specifier = ">=0.1.4" },
+    { name = "rfc8785", marker = "extra == 'web'", specifier = ">=0.1.4" },
+    { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.54.0" },
+    { name = "uvicorn", marker = "extra == 'web'", specifier = ">=0.54.0" },
 ]
-provides-extras = ["web", "mcp"]
+provides-extras = ["server", "web", "mcp"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "cryptography", specifier = ">=50.0.2" },
+    { name = "fastapi", specifier = ">=0.162.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "jinja2", specifier = ">=3.1.6" },
+    { name = "jsonschema", specifier = ">=4.21" },
     { name = "markdown-it-py", specifier = ">=4" },
     { name = "mcp", specifier = ">=2.3" },
     { name = "pytest", specifier = ">=8" },
     { name = "python-multipart", specifier = ">=0.0.33" },
     { name = "pyyaml", specifier = ">=6.0.3" },
+    { name = "rfc8785", specifier = ">=0.1.4" },
     { name = "ruff", specifier = ">=0.6" },
+    { name = "uvicorn", specifier = ">=0.54.0" },
 ]
 
 [[package]]

@@ -7,6 +7,7 @@ Build in order. Each milestone ends with passing tests and an updated `docs/SPEC
 | Milestone | State |
 |---|---|
 | M0 to M7 | Built, tested, and documented in the spec. |
+| M20 | Client and server installs: `pip install dayfile` is a client with no dependencies; `server`, `web` and `mcp` extras; `list`, `show`, `serve` and `web` commands. Released as 0.3.0. |
 | M19 | Suggestions from any model: MCP tools `dayfile_new_events` and `dayfile_suggest`, and `dayfile suggest`, a runner for any OpenAI-style chat endpoint (hosted or local). Built, and tried with LFM3-1.7B on a Jetson Orin Nano against a throwaway log (2026-12-02): about 5 seconds a post, but it suggests something for every post. |
 | M18 | Installable web app (PWA): manifest, a service worker that caches only the public shell, and an Android share target that opens the post form filled in. Built, and tried on an Android phone in Chrome over a tailnet. |
 | M17 | Named feeds and public feeds: saved filters at `/f/<name>`, per-feed private or public visibility, anonymous reads of public feeds limited to events labeled `public`, `dayfile feed`, admin API routes. Built. |
@@ -138,6 +139,16 @@ As built (spec §10, "Suggestions from any model"):
 - **Not in M19.** Showing suggestions next to their event in the web view, a Suggest button, a button to turn a suggestion into a to-do, MCP sampling (the server asking the client's model), a per-account model setting in the hosted service, models without tool calling.
 
 Acceptance (`tests/test_suggest.py`, the suggest tests in `tests/test_mcp_server.py` and `tests/test_writers.py`): a new event gets one linked suggestion; a second suggestion for it is a no-op; suggestions, housekeeping and closing events are refused as targets and never shown to the model; the first pass asks nothing; an outage loses no request; an event that keeps failing does not block later ones; untagged events are not shown without `--all`; calls to other tools are refused; the model key appears only in the Authorization header.
+
+## M20: Client and server installs
+
+`pip install dayfile` brought a full server (about 40 MB, 23 packages) to a machine that only wanted to post.
+
+As built (spec, CLI): no base dependencies; extras `server`, `web` (includes `server`) and `mcp`; `dayfile list`, `show`, `serve` and `web`; a missing extra is named in one line; the self-hosted web view sends the server's own `Host`.
+
+Not in M20: separate client and server packages; a client config file; signing from a client install (`add --sign` needs `server`).
+
+Acceptance (`tests/test_client.py`, and the `client` job in CI): the base install has no dependencies; add, close, list and show work with every third-party library blocked; server commands name their extra; a redirect never carries the token; the web view signs in against a server that checks `Host`.
 
 ## Kickoff prompt for Claude Code
 

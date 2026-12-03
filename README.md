@@ -4,7 +4,7 @@
 
 **[dayfile.app](https://dayfile.app)**: a personal, append-only event log, served as feeds (JSON Feed, Atom,
 CloudEvents). Free beta: [see the demo](https://dayfile.app/demo), then sign in with GitHub and get your own log at
-`<username>.dayfile.cloud`. Or self-host it: `pip install dayfile`, below.
+`<username>.dayfile.cloud`. Or self-host it: `pip install "dayfile[server]"`, below.
 
 Anything that can send an HTTP request can add events: a script, a webhook, a device, an AI assistant over MCP. The log
 is the source of truth; feeds are projections of it, addressed by URL queries such as
@@ -38,26 +38,55 @@ One URL space, a different view per credential:
 
 ![access control](https://raw.githubusercontent.com/dayfile/dayfile/master/docs/img/access.svg)
 
-## Quick start
+## Install
 
-Requires Python 3.11 or newer.
+Requires Python 3.11 or newer. Pick what the machine is for:
+
+| Install | For | Brings |
+|---|---|---|
+| `pip install dayfile` | **client**: post to and read a log on a server (yours, or dayfile.app) | nothing else: standard library only |
+| `pip install "dayfile[server]"` | **server**: the database, API and feeds, signing | FastAPI, uvicorn, jsonschema, cryptography, rfc8785 |
+| `pip install "dayfile[web]"` | **web view** of one log (includes `server`) | the above plus Jinja2, markdown-it-py, python-multipart |
+| `pip install "dayfile[mcp]"` | **assistant tools**: `dayfile mcp` and `dayfile suggest` | the `mcp` package |
+
+`uv tool install` and `pipx install` take the same names and keep dayfile out of your system Python.
+
+**Upgrading from 0.2.x:** a server needs `dayfile[server]` now (`dayfile[web]` already includes it).
+
+## Client quick start
+
+Against a log on dayfile.app, or any dayfile server. Make the tokens there; the write token's source must be
+`adapter:cli`.
 
 ```
-pip install dayfile            # or: uv tool install dayfile  /  pipx install dayfile
+pip install dayfile
+export DAYFILE_URL=https://USERNAME.dayfile.cloud    # or your own server's address
+export DAYFILE_READ_TOKEN=...  DAYFILE_WRITE_TOKEN=...
+
+dayfile add "buy milk" --todo
+dayfile list --status open                           # newest first; --tag, --within 7d, --json
+dayfile show a1b2c3                                  # the last 6 characters of an id are enough
+dayfile close a1b2c3 --note "done" --tag errand
+```
+
+`dayfile web` shows that log in a browser, served from your own machine (`pip install "dayfile[web]"`, then paste
+your read token at `http://127.0.0.1:8001`).
+
+## Server quick start
+
+```
+pip install "dayfile[server]"
 export DAYFILE_DB=~/dayfile.db
 
 dayfile add "buy milk" --tag todo --db "$DAYFILE_DB"     # write straight into the local log
 dayfile token create --labels self                         # read token: prints the feed URLs once
-dayfile token create --labels self --write-source adapter:cli   # write token, for remote clients
-uvicorn dayfile.app:app                                    # serve on 127.0.0.1:8000
+dayfile token create --labels self --write-source adapter:cli   # write token, for clients
+dayfile serve                                              # API and feeds on 127.0.0.1:8000
 ```
 
 Open the feed URL that `token create` printed (`http://127.0.0.1:8000/t/<read token>/feed.json`, or
-`feed.atom`) in a browser or a feed reader. Add events from another machine with
-`DAYFILE_WRITE_TOKEN=<write token> dayfile --url http://127.0.0.1:8000 add "buy milk" --tag todo`.
-For a server that stays up, use Docker or systemd: [`deploy/selfhost`](https://github.com/dayfile/dayfile/blob/master/deploy/selfhost).
-
-Extras: `pip install "dayfile[mcp]"` for the assistant (MCP) server, `"dayfile[web]"` for the dayfile.app web app.
+`feed.atom`) in a browser or a feed reader. For a server that stays up, use Docker or systemd:
+[`deploy/selfhost`](https://github.com/dayfile/dayfile/blob/master/deploy/selfhost).
 
 ## Feed URLs
 
@@ -95,6 +124,10 @@ See the JSON API section of [docs/SPEC.md](https://github.com/dayfile/dayfile/bl
 | Command | Purpose |
 |---|---|
 | `dayfile add` | append an event: with `--db PATH` straight into the database (operator mode), otherwise POST to `--url` using a write token in `$DAYFILE_WRITE_TOKEN` |
+| `dayfile list` / `dayfile show ID` | read events from `--url` with `$DAYFILE_READ_TOKEN`, or from `--db PATH` |
+| `dayfile close ID` / `dayfile retract ID` | close a to-do or retract a mistake, with `--note` and `--tag` |
+| `dayfile serve` | run the API and feeds (`dayfile[server]`) |
+| `dayfile web` | run the web view of one log, local or remote, on this machine (`dayfile[web]`) |
 | `dayfile token create\|list\|revoke` | manage read and write tokens |
 | `dayfile poll-email` | ingest a Gmail folder (default `SMS`) using `GMAIL_USER` / `GMAIL_APP_PASSWORD` from env or `.env` |
 | `dayfile notify` | publish urgent events to ntfy (`$NTFY_URL`) as they become visible |

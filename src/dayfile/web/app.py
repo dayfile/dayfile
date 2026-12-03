@@ -202,9 +202,11 @@ def create_web_app(
     app = FastAPI(
         title="dayfile.app", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
     )
-    app.state.fetch = fetch or http_fetch(api_url, base_domain)
-    app.state.post = post or http_post(api_url, base_domain)
-    app.state.lookup = lookup or http_lookup(api_url, base_domain)
+    # One self-hosted log may sit behind a proxy that routes by name: send its own host.
+    tenant_domain = "" if single_log else base_domain
+    app.state.fetch = fetch or http_fetch(api_url, tenant_domain)
+    app.state.post = post or http_post(api_url, tenant_domain)
+    app.state.lookup = lookup or http_lookup(api_url, tenant_domain)
     # A self-hosted log has no accounts to mint write tokens, so closing from the page needs one
     # the operator hands the web server: $DAYFILE_WRITE_TOKEN_FILE, or $DAYFILE_WRITE_TOKEN.
     closer = (write_token if write_token is not None else held_write_token()) if single_log else ""

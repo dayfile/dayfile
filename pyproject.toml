@@ -1,6 +1,6 @@
 [project]
 name = "dayfile"
-version = "0.2.6"
+version = "0.3.0"
 description = "A personal, append-only event log exposed as feed views."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -20,13 +20,8 @@ classifiers = [
 ]
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
-dependencies = [
-    "cryptography>=50.0.2",
-    "fastapi>=0.162.0",
-    "jsonschema>=4.21",
-    "rfc8785>=0.1.4",
-    "uvicorn>=0.54.0",
-]
+# The base install is the command line client and needs only the standard library.
+dependencies = []
 
 [project.urls]
 Homepage = "https://dayfile.app"
@@ -35,8 +30,21 @@ Issues = "https://github.com/dayfile/dayfile/issues"
 Changelog = "https://github.com/dayfile/dayfile/blob/master/CHANGELOG.md"
 
 [project.optional-dependencies]
-# The dayfile.app web app (src/dayfile/web). The API and CLI do not need these.
+# A server: the API and feeds, local databases, signing.
+server = [
+    "cryptography>=50.0.2",
+    "fastapi>=0.162.0",
+    "jsonschema>=4.21",
+    "rfc8785>=0.1.4",
+    "uvicorn>=0.54.0",
+]
+# The web app (src/dayfile/web); includes everything in `server`.
 web = [
+    "cryptography>=50.0.2",
+    "fastapi>=0.162.0",
+    "jsonschema>=4.21",
+    "rfc8785>=0.1.4",
+    "uvicorn>=0.54.0",
     "jinja2>=3.1.6",
     "markdown-it-py>=4",
     "python-multipart>=0.0.33",
@@ -47,6 +55,11 @@ mcp = [
 
 [dependency-groups]
 dev = [
+    "cryptography>=50.0.2",
+    "fastapi>=0.162.0",
+    "jsonschema>=4.21",
+    "rfc8785>=0.1.4",
+    "uvicorn>=0.54.0",
     "httpx>=0.28.1",
     "jinja2>=3.1.6",
     "mcp>=2.3",
