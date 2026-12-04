@@ -29,6 +29,7 @@ from dayfile.render.jsonfeed import render_json
 from dayfile.render.query import (
     FeedQuery,
     QueryError,
+    api_only,
     next_cursors,
     parse_query,
     released_at,
@@ -208,6 +209,7 @@ def create_app(
             if anonymous and any(k not in feeds.PAGING for k, _ in pairs):
                 raise QueryError("a public feed takes only paging parameters (limit, since_seq)")
             q = parse_query([(k, v) for k, v in definition["filter"]] + pairs)
+            api_only(q)
         except QueryError as e:
             return _error(400, str(e), PRIVATE)
         labels = principal.labels | PUBLIC_LABEL
@@ -308,11 +310,13 @@ def create_app(
             if lease is None:
                 return _busy("too many open long-polls")
         deadline = time.monotonic() + wait
+        # A page that is not following takes one extra event, to know whether older ones exist.
+        asked = q if q.since_seq is not None else replace(q, limit=q.limit + 1)
         try:
             while True:
                 now = clock()
                 events, has_more = await run_in_threadpool(
-                    fetch, tenant, q, now, who.labels | PUBLIC_LABEL
+                    fetch, tenant, asked, now, who.labels | PUBLIC_LABEL
                 )
                 if events or q.as_of or time.monotonic() >= deadline:  # a burst never waits
                     break
@@ -322,13 +326,19 @@ def create_app(
                     return who
         finally:
             held.release(lease)
+        older = None
+        if q.since_seq is None and len(events) > q.limit:
+            events = events[-q.limit :]
+            older = events[0]["seq"]
         cursor, released = next_cursors(q, events, has_more, now)
         next_url = None
         if has_more:
             url = request.url.remove_query_params("wait")
             next_url = str(url.include_query_params(since_seq=cursor, released_after=released))
         body = {"events": events, "cursor": cursor, "released_cursor": released, "next": next_url}
-        return _json_response(request, who, "events", body, events, cursor, has_more)
+        body["older_seq"] = older
+        more = has_more or older is not None
+        return _json_response(request, who, "events", body, events, cursor, more)
 
     @app.get("/events/stream")
     async def stream_events(request: Request) -> Response:
@@ -687,6 +697,7 @@ def _wait_seconds(values: list[str]) -> int:
 def _stream_query(request: Request) -> FeedQuery:
     """Filters for /events/stream; Last-Event-ID (`seq:released_at`) resumes a dropped stream."""
     q = parse_query(request.query_params.multi_items())
+    api_only(q)
     resume = request.headers.get("last-event-id", "")
     if resume and q.since_seq is None:
         seq, _, released = resume.partition(":")

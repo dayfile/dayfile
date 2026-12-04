@@ -40,6 +40,7 @@ def _client_parsers(sub: Any) -> None:
     ls.add_argument("--status", help="open, closed, superseded, retracted or none")
     ls.add_argument("--within", help="only the last 7d, 12h, ...")
     ls.add_argument("--limit", type=int, default=20)
+    ls.add_argument("--before", type=int, help="page back: only events older than this seq")
     show = sub.add_parser("show", help="show one event in full")
     show.add_argument("id", help="the full id, or its last 6 or more characters")
     for p in (ls, show):
@@ -428,10 +429,14 @@ def _read(args: argparse.Namespace, get: Getter) -> int:
     if args.command == "list":
         pairs = [("limit", str(args.limit)), *(("tag", t) for t in args.tag)]
         pairs += [(n, v) for n, v in (("status", args.status), ("within", args.within)) if v]
+        if args.before is not None:
+            pairs.append(("before_seq", str(args.before)))
+    older = None
     if args.db:
         found = _read_db(args.db, args.command, pairs if args.command == "list" else args.id)
         if found is None:
             return 1
+        found, older = found
     else:
         tail = (
             "?" + urllib.parse.urlencode(pairs)
@@ -449,6 +454,7 @@ def _read(args: argparse.Namespace, get: Getter) -> int:
                 print("dayfile: set DAYFILE_READ_TOKEN to a read token", file=sys.stderr)
             return 1
         found = body["events"][::-1] if args.command == "list" else [body]
+        older = body.get("older_seq") if args.command == "list" else None
     if args.json:
         print(json.dumps(found if args.command == "list" else found[0], indent=2))
     elif args.command == "list":
@@ -456,11 +462,18 @@ def _read(args: argparse.Namespace, get: Getter) -> int:
             print(remote.line(event))
     else:
         print(remote.detail(found[0]))
+    if older:
+        print(f"dayfile: older events: add --before {older}", file=sys.stderr)
     return 0
 
 
-def _read_db(path: str, command: str, wanted: Any) -> list[dict[str, Any]] | None:
-    """The events `list` (newest first) or `show` asks for, straight from a database file."""
+def _read_db(
+    path: str, command: str, wanted: Any
+) -> tuple[list[dict[str, Any]], int | None] | None:
+    """The events `list` (newest first) or `show` asks for, straight from a database file, and
+    for `list` the `seq` to page back from when there are older ones."""
+    from dataclasses import replace
+
     from dayfile import db
     from dayfile.render.query import FeedQuery, QueryError, parse_query
 
@@ -472,7 +485,8 @@ def _read_db(path: str, command: str, wanted: Any) -> list[dict[str, Any]] | Non
         # The operator owns the file, so every audience label in it is theirs to read.
         labels = {r[0] for r in conn.execute("SELECT DISTINCT label FROM event_audience")}
         query = parse_query(wanted) if command == "list" else FeedQuery(event_id=wanted)
-        events = db.query_events(conn, query, now(), labels)[0]
+        extra = replace(query, limit=query.limit + 1) if command == "list" else query
+        events = db.query_events(conn, extra, now(), labels)[0]
     except QueryError as e:
         print(f"dayfile: {e}", file=sys.stderr)
         return None
@@ -482,7 +496,11 @@ def _read_db(path: str, command: str, wanted: Any) -> list[dict[str, Any]] | Non
         problem = "not found" if not events else "more than one event ends in that"
         print(f"dayfile: {problem}", file=sys.stderr)
         return None
-    return events[::-1]
+    older = None
+    if command == "list" and len(events) > query.limit:
+        events = events[-query.limit :]
+        older = events[0]["seq"]
+    return events[::-1], older
 
 
 def _start(args: argparse.Namespace) -> int:

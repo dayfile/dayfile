@@ -269,12 +269,34 @@ def query_events(
             # Also events at or below the cursor that were held back and released since.
             after = f"({after} OR e.visible_at > {bind(q.released_after)})"
         where.append(after)
+    if q.before_seq is not None:
+        where.append(f"e.seq < {bind(q.before_seq)}")
+    if q.history_of:
+        # Only through events the caller can read now, so no hidden link is revealed.
+        readable = (
+            "s.visible_at <= :now AND (s.expires_at IS NULL OR s.expires_at >= :now)"
+            " AND EXISTS (SELECT 1 FROM event_audience ha WHERE ha.seq = s.seq"
+            f" AND ha.label IN ({bind_all(sorted(labels))}))"
+        )
+        step = "r.rel IN ('completes', 'supersedes', 'retracts') AND " + readable
+        where.append(
+            "e.seq IN (WITH RECURSIVE chain(seq, id) AS ("
+            "SELECT s.seq, s.id FROM event_refs r JOIN events s ON s.seq = r.seq"
+            f" WHERE r.target_id IN ({bind_all(q.history_of)}) AND {step}"
+            " UNION SELECT s.seq, s.id FROM chain c JOIN event_refs r ON r.target_id = c.id"
+            f" JOIN events s ON s.seq = r.seq WHERE {step}) SELECT seq FROM chain)"
+        )
     if q.as_of is not None:  # the rest of a burst, as the log was released at its first page
         where.append(f"e.visible_at <= {bind(q.as_of)}")
         where.append(f"e.seq > {bind(q.after_seq)}")
     if q.within_seconds is not None:
         where.append(f"e.visible_at >= {bind(minus(now, q.within_seconds))}")
-    if q.event_id is None and ADMIN_TAG not in q.tags and ADMIN_TAG not in q.tag_any:
+    if (
+        q.event_id is None
+        and not q.history_of
+        and ADMIN_TAG not in q.tags
+        and ADMIN_TAG not in q.tag_any
+    ):
         where.append(f"NOT {_tagged(bind(ADMIN_TAG))}")  # housekeeping, shown on request
 
     def has_tag(marker: str) -> str:
@@ -296,7 +318,8 @@ def query_events(
             where.append(f"substr(e.id, -{len(tail)}) = {bind(tail)}")
         else:
             where.append(f"e.id = {bind(q.event_id)}")
-    wanted = q.statuses or (list(STATE_CONDITIONS) if q.event_id else DEFAULT_STATUSES)
+    every = q.event_id or q.history_of
+    wanted = q.statuses or (list(STATE_CONDITIONS) if every else DEFAULT_STATUSES)
     where.append("(" + " OR ".join(STATE_CONDITIONS[s] for s in dict.fromkeys(wanted)) + ")")
     forward = q.since_seq is not None
     sql = (

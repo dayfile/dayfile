@@ -63,6 +63,7 @@ LIFECYCLE = ("completes", "supersedes", "retracts")
 _TIME = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
 RELEASED = re.compile(rf"{_TIME}(~{_TIME}~\d{{1,18}})?")  # the API's released_cursor
 LIMITS = (50, 100, 200)
+TAB_CAP = 500  # cards a live page collects before it stops adding more
 MAX_TAGS = 5
 SECURITY_TXT_EXPIRES = "2027-11-12T00:00:00Z"  # renew yearly; a test warns 30 days before
 STATUSES = {
@@ -83,18 +84,30 @@ class Filters:
     status: str = ""
     limit: int = LIMITS[0]
     errors: list[str] = field(default_factory=list)
+    before: int = 0  # 0: the newest page; otherwise events older than this `seq`
 
     def api(self, limit: int | None = None) -> list[tuple[str, str]]:
         """The query for `GET /events`."""
         params = [("limit", str(limit or self.limit))]
         params += [("tag", t) for t in self.tags]
         params += [("status", s) for s in STATUSES[self.status]]
+        if self.before:
+            params.append(("before_seq", str(self.before)))
         return params
 
     def view(self) -> list[tuple[str, str]]:
         """The same filters as parameters of this app's own pages."""
         pairs = [("tag", " ".join(self.tags)), ("status", self.status)]
         return [(k, v) for k, v in pairs if v]
+
+    def page_url(self, before: int = 0) -> str:
+        """This log page's address: the newest page, or the one older than `before`."""
+        pairs = self.view()
+        if self.limit != LIMITS[0]:
+            pairs.append(("limit", str(self.limit)))
+        if before:
+            pairs.append(("before", str(before)))
+        return "/log" + ("?" + urlencode(pairs) if pairs else "")
 
 
 def parse_filters(query: Mapping[str, str]) -> Filters:
@@ -112,6 +125,9 @@ def parse_filters(query: Mapping[str, str]) -> Filters:
         f.errors.append("status")
     limit = query.get("limit", "")
     f.limit = int(limit) if limit.isdigit() and int(limit) in LIMITS else LIMITS[0]
+    before = query.get("before", "")
+    if before.isascii() and before.isdigit() and len(before) <= 15:
+        f.before = int(before)
     return f
 
 
@@ -1611,13 +1627,20 @@ def create_web_app(
         """For each shown event, the chain of events that closed, replaced or retracted it."""
         if not shown:
             return {}
-        params = [("since_seq", str(min(e["seq"] for e in shown))), ("limit", "200")]
-        params += [("status", s) for s in STATUSES["all"]]
-        result = await run_in_threadpool(request.app.state.fetch, slug, token, params)
-        if result.status != 200 or not isinstance(result.body, dict):
-            return {}
+        asked = [("history_of", e["id"]) for e in shown[:200]] + [("limit", "200")]
+        found: list[dict[str, Any]] = []
+        before: int | None = None
+        for _ in range(5):  # at most 1000 steps for one page of cards
+            params = asked + ([("before_seq", str(before))] if before else [])
+            result = await run_in_threadpool(request.app.state.fetch, slug, token, params)
+            if result.status != 200 or not isinstance(result.body, dict):
+                break
+            found = result.body["events"] + found
+            before = result.body.get("older_seq")
+            if not before:
+                break
         by_target: dict[str, list[tuple[str, dict[str, Any]]]] = {}
-        for event in result.body["events"]:
+        for event in found:
             for ref in event.get("refs", []):
                 if ref["rel"] in LIFECYCLE:
                     by_target.setdefault(ref["id"], []).append((ref["rel"], event))
@@ -1638,8 +1661,8 @@ def create_web_app(
 
         return {e["id"]: chain(e["id"], e["title"]) for e in shown if e["id"] in by_target}
 
-    def cursors(body: Any, filters: Filters) -> dict[str, Any]:
-        query = [("after", body["cursor"]), ("released", body["released_cursor"])]
+    def cursors(body: Any, filters: Filters, shown: int) -> dict[str, Any]:
+        query = [("after", body["cursor"]), ("released", body["released_cursor"]), ("n", shown)]
         return {"poll_url": "/log/new?" + urlencode(query + filters.view())}
 
     async def usable_write_tokens(slug: str) -> list[dict[str, Any]]:
@@ -1701,7 +1724,7 @@ def create_web_app(
             if acct and acct["slug"]:
                 used = await run_in_threadpool(control.tenant, acct["slug"])
                 capacity = fullness(used.body) if used.status == 200 else ""
-                if not events and not (filters.tags or filters.status):
+                if not events and not (filters.tags or filters.status or filters.before):
                     write_tokens = await usable_write_tokens(acct["slug"])
         return page(
             request,
@@ -1716,7 +1739,9 @@ def create_web_app(
             filters=filters,
             limits=LIMITS,
             statuses=list(STATUSES),
-            **cursors(result.body, filters),
+            older_url=filters.page_url(older) if (older := result.body.get("older_seq")) else "",
+            newest_url=filters.page_url() if filters.before else "",
+            **cursors(result.body, filters, len(events)),
         )
 
     def lapsed_poll(request: Request) -> Response:
@@ -1726,7 +1751,9 @@ def create_web_app(
         return signed_out(Response(status_code=401, headers={"HX-Redirect": again}))
 
     @app.get("/log/new", response_class=HTMLResponse)
-    async def log_new(request: Request, after: str = "", released: str = "") -> Response:
+    async def log_new(
+        request: Request, after: str = "", released: str = "", n: str = ""
+    ) -> Response:
         """What arrived since the page's cursors, as a fragment the page swaps in (htmx)."""
         who = session(request)
         if who is None:
@@ -1734,6 +1761,8 @@ def create_web_app(
         if not (after.isdigit() and len(after) <= 12 and RELEASED.fullmatch(released)):
             return PlainTextResponse("bad cursor", status_code=400)
         filters = parse_filters(request.query_params)
+        filters.before = 0  # only the newest page follows the log
+        shown = int(n) if n.isascii() and n.isdigit() and len(n) <= 6 else 0
         params = [("since_seq", after), ("released_after", released), *filters.api(limit=200)]
         result: ApiResult = await run_in_threadpool(request.app.state.fetch, who[0], who[1], params)
         if result.status in (401, 403, 404):
@@ -1744,7 +1773,15 @@ def create_web_app(
             events, body = cards(result.body["events"]), result.body
         else:  # keep polling from the same place
             events, body = [], {"cursor": after, "released_cursor": released}
-        return page(request, "_new.html", events=events, **cursors(body, filters))
+        shown += len(events)
+        full = shown > TAB_CAP  # a tab left open would otherwise grow without end
+        return page(
+            request,
+            "_new.html",
+            events=events,
+            stopped_url=filters.page_url() if full else "",
+            **cursors(body, filters, shown),
+        )
 
     async def lifecycle_arrived(
         request: Request, who: tuple[str, str], after: str, polled: list[dict[str, Any]], f: Filters

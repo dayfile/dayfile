@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.5
+
+- Pagination. `GET /events` takes `before_seq` (the newest events older than that `seq`) and answers `older_seq`, the value for the next page back, or null. `history_of=<id>` (repeatable) returns what closed, replaced or retracted those events.
+- Web: **Older** and **Newest** links under the Log. Older pages keep the filters and do not update live. A tab left open stops adding events after about 500. A to-do closed long after it was made now shows its history on any page.
+- `dayfile list --before SEQ`, and `before_seq` on the MCP tool `dayfile_list_events`.
+- A self-hosted web view needs a 0.3.5 server to show history.
+
 ## 0.3.4
 
 - Fixed: the MCP tool `dayfile_list_events` now returns events newest first, as it says it does (it returned the newest ones oldest first).

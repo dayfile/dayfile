@@ -88,6 +88,7 @@ async def list_events(
     status: str | None,
     within: str | None,
     limit: int,
+    before_seq: int | None = None,
 ) -> list[dict[str, Any]]:
     """Newest events first, filtered by tags (all must match), status and recency."""
     query = [("tag", t) for t in tags[:5]] + [("limit", str(max(1, min(limit, 100))))]
@@ -95,6 +96,8 @@ async def list_events(
         query.append(("status", status))
     if within:
         query.append(("within", within))
+    if before_seq is not None:
+        query.append(("before_seq", str(before_seq)))
     body = _ok(*await request("GET", "/events?" + urllib.parse.urlencode(query), None))
     return body["events"][::-1]  # the API answers oldest first
 
@@ -242,10 +245,12 @@ def build_server(request: Request) -> Any:
         status: str | None = None,
         within: str | None = None,
         limit: int = 20,
+        before_seq: int | None = None,
     ) -> list[dict[str, Any]]:
         """List events, newest first. `tags`: all must match (max 5). `status`: open, closed,
-        superseded, retracted or none (to-dos are open until closed). `within`: e.g. 7d or 12h."""
-        return await list_events(request, tags or [], status, within, limit)
+        superseded, retracted or none (to-dos are open until closed). `within`: e.g. 7d or 12h.
+        For older events pass `before_seq`: the lowest `seq` of the previous answer."""
+        return await list_events(request, tags or [], status, within, limit, before_seq)
 
     @server.tool(annotations=read_only)
     @guarded

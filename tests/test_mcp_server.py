@@ -224,3 +224,14 @@ def test_list_events_is_newest_first_and_a_limit_keeps_the_newest(request_fn):
         run(m.add_event(request_fn, title, None, [], False, 0, None))
     found = run(m.list_events(request_fn, [], None, None, 2))
     assert [e["title"] for e in found] == ["three", "two"]
+
+
+def test_list_events_pages_back_from_a_seq(request_fn):
+    for title in ("one", "two", "three"):
+        run(m.add_event(request_fn, title, None, [], False, 0, None))
+    server = m.build_server(request_fn)
+    newest = run(m.list_events(request_fn, [], None, None, 2))
+    older = run(
+        server.call_tool("dayfile_list_events", {"limit": 2, "before_seq": newest[-1]["seq"]})
+    )
+    assert "one" in str(older) and "three" not in str(older)

@@ -69,7 +69,7 @@ export DAYFILE_URL=https://USERNAME.dayfile.cloud    # or your own server's addr
 export DAYFILE_READ_TOKEN=...  DAYFILE_WRITE_TOKEN=...
 
 dayfile add "buy milk" --todo
-dayfile list --status open                           # newest first; --tag, --within 7d, --json
+dayfile list --status open                           # newest first; --tag, --within 7d, --before, --json
 dayfile show a1b2c3                                  # the last 6 characters of an id are enough
 dayfile close a1b2c3 --note "done" --tag errand
 ```

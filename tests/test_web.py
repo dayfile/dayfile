@@ -810,3 +810,76 @@ def test_security_txt_names_a_contact_and_is_not_about_to_expire(web):
 def test_sign_in_page_has_no_redundant_sign_in_link(web):
     assert 'class="signin"' not in web.get("/login").text
     assert 'class="signin"' in web.get("/docs").text
+
+
+# --- paging back through the log ------------------------------------------------------
+
+
+def link(page, text):
+    found = re.search(rf'<a[^>]*href="([^"]+)"[^>]*>{text}', page)
+    return html.unescape(found.group(1)) if found else None
+
+
+def shown_titles(page):
+    return [int(n) for n in re.findall(r"event (\d+)<", page)]
+
+
+def test_older_events_are_reached_page_by_page_and_older_pages_do_not_poll(web, backend):
+    for _ in range(120):
+        backend.post(tags=["x"])
+    sign_in(web, backend)
+    first = web.get("/log?tag=x").text
+    assert sorted(set(shown_titles(first))) == list(range(71, 121))
+    assert link(first, "Newest") is None
+    second = web.get(link(first, "Older")).text
+    assert sorted(set(shown_titles(second))) == list(range(21, 71))
+    assert "hx-get=" not in second and "tag=x" in link(second, "Older")
+    assert link(second, "Newest") == "/log?tag=x"
+    last = web.get(link(second, "Older")).text
+    assert sorted(set(shown_titles(last))) == list(range(1, 21))
+    assert link(last, "Older") is None
+
+
+def test_the_page_size_is_kept_while_paging_and_a_short_log_has_no_pager(web, backend):
+    for _ in range(3):
+        backend.post()
+    sign_in(web, backend)
+    assert link(web.get("/log").text, "Older") is None
+    for _ in range(100):
+        backend.post()
+    older = link(web.get("/log?limit=100").text, "Older")
+    assert "limit=100" in older
+    assert "limit=100" in link(web.get(older).text, "Newest")
+
+
+@pytest.mark.parametrize("before", ["x", "-1", "0", "9" * 30])
+def test_a_bad_page_position_shows_the_newest_page(web, backend, before):
+    backend.post(title="only one")
+    sign_in(web, backend)
+    r = web.get(f"/log?before={before}")
+    assert r.status_code == 200 and "only one" in r.text
+
+
+def test_an_old_page_still_shows_how_a_todo_was_closed_much_later(web, backend):
+    target = backend.post(title="old todo", tags=["todo"])
+    for _ in range(260):
+        backend.post()
+    backend.post(title="old todo", body="done at last", refs=[{"rel": "completes", "id": target}])
+    sign_in(web, backend)
+    page = web.get("/log?before=2").text
+    assert "old todo" in page and "done at last" in page
+
+
+def test_an_open_tab_stops_adding_events_after_about_500(web, backend):
+    backend.post()
+    sign_in(web, backend)
+    url = poller_url(web.get("/log").text)
+    for _ in range(3):
+        for _ in range(180):
+            backend.post()
+        page = web.get(url).text
+        if "hx-get=" not in page:
+            break
+        url = poller_url(page)
+    assert "hx-get=" not in page and link(page, "Show the newest") == "/log"
+    assert shown_titles(page)  # what arrived is still shown

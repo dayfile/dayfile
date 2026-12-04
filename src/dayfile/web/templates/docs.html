@@ -71,6 +71,7 @@ https://USERNAME.dayfile.cloud/t/READ_TOKEN/feed.atom</code></pre>
 <tr><td><code>limit=N</code></td><td>Page size. Default 50, at most 200.</td></tr>
 <tr><td><code>since_seq=N</code></td><td>Only events after position N. Page with this, never with timestamps.</td></tr>
 </table></div>
+<p>To page back, pass the answer's <code>older_seq</code> as <code>before_seq</code>; it is null when there is nothing older. In the web Log, the <strong>Older</strong> link does this.</p>
 <p><code>GET /events/{id}</code> returns one event. <code>/events</code> returns <code>{"events": [...], "cursor": N, "released_cursor": T, "next": url or null}</code>, oldest first.</p>
 
 <h2>Endpoints at a glance</h2>
