@@ -73,6 +73,7 @@ input, select {
 .filters input, .filters select, .filters button { height: 42px; padding-top: 0; padding-bottom: 0; }
 .filters .hint { grid-column: 1 / -1; margin: 0; font-size: .85rem; }
 @media (max-width: 640px) { .filters { grid-template-columns: 1fr 1fr; } .filters > div:first-child { grid-column: 1 / -1; } .filters button { width: 100%; } }
+.pager { display: flex; gap: 10px; justify-content: center; margin: 1.5rem 0; }
 .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .bar form { margin: 0; }
 button.link { background: none; color: var(--link); padding: 0; font-weight: 400; text-decoration: underline; }

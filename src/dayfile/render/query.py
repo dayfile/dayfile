@@ -8,8 +8,9 @@ from typing import Any
 from dayfile.timefmt import normalize, parse_duration
 
 DEFAULT_LIMIT, MAX_LIMIT = 50, 200
-MULTI = {"tag": "tags", "tag_any": "tag_any", "status": "statuses"}
-SCALARS = ("within", "since_seq", "limit", "released_after")
+MULTI = {"tag": "tags", "tag_any": "tag_any", "status": "statuses", "history_of": "history_of"}
+SCALARS = ("within", "since_seq", "limit", "released_after", "before_seq")
+MAX_HISTORY = 200  # ids in one `history_of` query: one page of events
 STATUSES = ("open", "closed", "superseded", "retracted", "none")
 ALIASES = {"done": "closed"}  # the old name, still accepted in saved feeds and bookmarks
 
@@ -32,6 +33,14 @@ class FeedQuery:
     after_seq: int | None = None  # mid-burst: the last `seq` already returned
     event_id: str | None = None  # lookup by full or short id; ignores the default status filter
     limit: int = DEFAULT_LIMIT
+    before_seq: int | None = None  # page back: the newest events older than this `seq`
+    history_of: list[str] = field(default_factory=list)  # what closed or retracted these ids
+
+
+def api_only(q: "FeedQuery") -> None:
+    """Refuse the parameters that only `GET /events` takes."""
+    if q.before_seq is not None or q.history_of:
+        raise QueryError("before_seq and history_of work only on /events")
 
 
 def parse_query(pairs: Iterable[tuple[str, str]]) -> FeedQuery:
@@ -44,6 +53,11 @@ def parse_query(pairs: Iterable[tuple[str, str]]) -> FeedQuery:
                 value = ALIASES.get(value, value)
             if name == "status" and value not in STATUSES:
                 raise QueryError(f"status must be one of {', '.join(STATUSES)}, got {value!r}")
+            if name == "history_of":
+                if not re.fullmatch(r"[0-9A-HJKMNP-TV-Z]{26}", value):
+                    raise QueryError("history_of takes full event ids")
+                if len(q.history_of) >= MAX_HISTORY:
+                    raise QueryError(f"history_of takes at most {MAX_HISTORY} ids")
             getattr(q, MULTI[name]).append(value)
         elif name in SCALARS:
             if name in seen:
@@ -54,6 +68,8 @@ def parse_query(pairs: Iterable[tuple[str, str]]) -> FeedQuery:
             raise QueryError(f"unknown query parameter: {name}")
     if q.released_after is not None and q.since_seq is None:
         raise QueryError("released_after requires since_seq")
+    if q.before_seq is not None and q.since_seq is not None:
+        raise QueryError("use since_seq or before_seq, not both")
     return q
 
 
@@ -112,6 +128,8 @@ def _set_scalar(q: FeedQuery, name: str, value: str) -> None:
     if name == "since_seq":
         q.since_seq = number
     elif number < 1:
-        raise QueryError("limit must be at least 1")
+        raise QueryError(f"{name} must be at least 1")
+    elif name == "before_seq":
+        q.before_seq = min(number, 2**62)  # SQLite integers end; no log reaches this
     else:
         q.limit = min(number, MAX_LIMIT)

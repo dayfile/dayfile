@@ -247,3 +247,23 @@ def test_the_single_log_web_view_signs_in_against_a_server_that_checks_the_host(
     r = web.post("/login", data={"token": token}, headers={"Origin": "http://testserver"})
     assert r.status_code == 303
     assert s.seen[0][2]["Host"] == s.url.removeprefix("http://")
+
+
+def test_list_pages_back_and_says_how_to_go_further(stub, capsys):
+    s = stub(body={"events": [EVENT], "older_seq": 7})
+    assert cli.main(["list", "--url", s.url, "--before", "12"]) == 0
+    assert s.seen[0][1] == "/events?limit=20&before_seq=12"
+    assert "--before 7" in capsys.readouterr().err
+
+
+def test_list_pages_back_through_a_database_file(tmp_path, capsys):
+    db = str(tmp_path / "d.db")
+    for title in ("one", "two", "three"):
+        assert cli.main(["add", title, "--db", db]) == 0
+    capsys.readouterr()
+    assert cli.main(["list", "--db", db, "--limit", "2"]) == 0
+    out = capsys.readouterr()
+    assert "three" in out.out and "one" not in out.out and "--before 2" in out.err
+    assert cli.main(["list", "--db", db, "--limit", "2", "--before", "2"]) == 0
+    out = capsys.readouterr()
+    assert "one" in out.out and "two" not in out.out and "--before" not in out.err

@@ -374,3 +374,76 @@ def test_bare_address_redirects_to_the_api_docs(tmp_path):
     r = client.get("/", follow_redirects=False)
     assert r.status_code == 307 and r.headers["location"] == "/docs"
     assert client.get("/docs").status_code == 200
+
+
+# --- paging back (before_seq) and the history of a page (history_of) -----------
+
+
+def closing(n, target, rel="completes", **over):
+    return ev(n, refs=[{"rel": rel, "id": eid(target)}], **over)
+
+
+def test_the_newest_page_says_where_the_older_ones_start(client):
+    client.post("/events", json=[ev(n) for n in range(1, 6)])
+    r = client.get("/events", params={"limit": 2})
+    assert titles(r) == ["e4", "e5"] and r.json()["older_seq"] == 4 and r.json()["next"] is None
+    r = client.get("/events", params={"limit": 2, "before_seq": 4})
+    assert titles(r) == ["e2", "e3"] and r.json()["older_seq"] == 2
+    r = client.get("/events", params={"limit": 2, "before_seq": 2})
+    assert titles(r) == ["e1"] and r.json()["older_seq"] is None
+    assert client.get("/events", params={"limit": 5}).json()["older_seq"] is None
+    assert client.get("/events", params={"since_seq": 0, "limit": 2}).json()["older_seq"] is None
+
+
+def test_paging_back_keeps_the_filters_and_does_not_shift_when_events_arrive(client):
+    client.post("/events", json=[ev(n, tags=["x"] if n % 2 else []) for n in range(1, 8)])
+    first = client.get("/events", params={"tag": "x", "limit": 2})
+    client.post("/events", json=ev(9, tags=["x"]))
+    older = first.json()["older_seq"]
+    r = client.get("/events", params={"tag": "x", "limit": 2, "before_seq": older})
+    assert titles(first) == ["e5", "e7"] and titles(r) == ["e1", "e3"]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "before_seq=x",
+        "before_seq=0",
+        "before_seq=3&since_seq=1",
+        "before_seq=3&before_seq=2",
+        "history_of=nope",
+        "&".join(f"history_of={eid(n)}" for n in range(201)),
+    ],
+)
+def test_bad_paging_queries_are_refused(client, query):
+    assert client.get(f"/events?{query}").status_code == 400
+
+
+@pytest.mark.parametrize("path", ["/feed.json", "/events/stream"])
+@pytest.mark.parametrize("query", ["before_seq=3", f"history_of={eid(1)}"])
+def test_feeds_and_the_stream_do_not_take_the_api_only_parameters(client, path, query):
+    assert client.get(f"{path}?{query}").status_code == 400
+
+
+def test_history_of_follows_the_chain_however_far_back_the_target_is(client):
+    client.post("/events", json=[ev(1, tags=["todo"]), ev(2, tags=["todo"])])
+    client.post("/events", json=[ev(n) for n in range(10, 20)])
+    client.post("/events", json=closing(20, 1))
+    client.post("/events", json=closing(21, 20, "retracts"))
+    client.post("/events", json=closing(22, 2))
+    client.post("/events", json=ev(23, refs=[{"rel": "replies-to", "id": eid(1)}]))
+    r = client.get("/events", params={"history_of": eid(1)})
+    assert titles(r) == ["e20", "e21"]  # the close and the undo, not the reply
+    r = client.get("/events", params=[("history_of", eid(1)), ("history_of", eid(2))])
+    assert titles(r) == ["e20", "e21", "e22"]
+
+
+def test_history_of_never_reaches_through_what_the_caller_cannot_see(db_path, clock):
+    mine = authed_client(db_path, clock=clock, labels=("self", "family"))
+    mine.post("/events", json=ev(1, tags=["todo"], audience=["self", "family"]))
+    mine.post("/events", json=closing(2, 1, audience=["self"]))
+    mine.post("/events", json=closing(3, 2, "retracts", audience=["self", "family"]))
+    mine.post("/events", json=closing(4, 1, visible_at="2999-01-01T00:00:00Z"))
+    assert titles(mine.get("/events", params={"history_of": eid(1)})) == ["e2", "e3"]
+    family = authed_client(db_path, clock=clock, labels=("family",))
+    assert titles(family.get("/events", params={"history_of": eid(1)})) == []

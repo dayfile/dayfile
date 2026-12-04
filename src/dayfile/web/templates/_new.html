@@ -1,3 +1,4 @@
-<div id="poller" hx-get="{{ poll_url }}" hx-trigger="every 5s" hx-swap="outerHTML"></div>
+{% if stopped_url %}<div class="notice" role="status">This tab has stopped adding events, so it stays light. <a href="{{ stopped_url }}">Show the newest</a></div>
+{% else %}<div id="poller" hx-get="{{ poll_url }}" hx-trigger="every 5s" hx-swap="outerHTML"></div>{% endif %}
 {% for e in events %}{% include "_event.html" %}{% endfor %}
 {% if events %}<div id="empty-state" hx-swap-oob="delete"></div>{% endif %}
