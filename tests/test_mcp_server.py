@@ -217,3 +217,10 @@ def test_a_time_without_an_offset_is_refused(request_fn, field):
     server = m.build_server(request_fn)
     with pytest.raises(Exception, match="offset"):
         run(server.call_tool("dayfile_add_event", {"title": "x", field: "2999-01-01T09:00:00"}))
+
+
+def test_list_events_is_newest_first_and_a_limit_keeps_the_newest(request_fn):
+    for title in ("one", "two", "three"):
+        run(m.add_event(request_fn, title, None, [], False, 0, None))
+    found = run(m.list_events(request_fn, [], None, None, 2))
+    assert [e["title"] for e in found] == ["three", "two"]
