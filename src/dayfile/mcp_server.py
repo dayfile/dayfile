@@ -120,6 +120,7 @@ async def add_event(
     visible_at: str | None = None,
     expires_at: str | None = None,
     chart_svg: str | None = None,
+    source_ref: str | None = None,
 ) -> dict[str, Any]:
     """Append an event; `todo` or `due` makes it a to-do; a bad `chart_svg` is refused."""
     problem = svg_problem(chart_svg) if chart_svg is not None else None
@@ -135,6 +136,7 @@ async def add_event(
         "payload": payload,
         "visible_at": visible_at,
         "expires_at": expires_at,
+        "source": {"ref": source_ref} if source_ref else None,
     }
     event.update({k: v for k, v in optional.items() if v})
     stored = _ok(*await request("POST", "/events", [event]))
@@ -223,13 +225,37 @@ async def retract_event(
     return await _refer(request, "retracts", event_id, note, tags)
 
 
+def unknown_fields(tool: str, arguments: dict[str, Any], schema: dict[str, Any]) -> str | None:
+    """Return a refusal naming the arguments `schema` does not list, or None if there are none."""
+    known = sorted(schema.get("properties", {}))
+    extra = sorted(set(arguments) - set(known))
+    if not extra:
+        return None
+    noun = "field" if len(extra) == 1 else "fields"
+    return (
+        f"{tool} has no {noun} {', '.join(extra)}; nothing was done. "
+        f"Its fields are: {', '.join(known)}."
+    )
+
+
 def build_server(request: Request) -> Any:
     """Create the MCP server with its seven tools bound to `request`."""
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.types import ToolAnnotations
 
-    server = MCPServer("dayfile", instructions=INSTRUCTIONS, version=_version())
+    class StrictServer(MCPServer):
+        """Refuses a call that names a field its tool does not have, instead of dropping it."""
+
+        async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+            tool = self._tool_manager.get_tool(name)
+            if tool is not None:
+                problem = unknown_fields(name, arguments, tool.parameters)
+                if problem:
+                    raise ToolError(problem)
+            return await super().call_tool(name, arguments, context)
+
+    server = StrictServer("dayfile", instructions=INSTRUCTIONS, version=_version())
 
     def guarded(fn: Callable[..., Any]) -> Callable[..., Any]:
         """Show the assistant a refusal's message instead of a generic crash."""
@@ -302,6 +328,7 @@ def build_server(request: Request) -> Any:
         visible_at: str | None = None,
         expires_at: str | None = None,
         chart_svg: str | None = None,
+        source_ref: str | None = None,
     ) -> dict[str, Any]:
         """Append an event to the log. Set `todo` for something to be done later, `due` (a date
         such as 2026-12-01) to give it a deadline, `urgency` 0 to 3 for how loudly to notify.
@@ -313,7 +340,9 @@ def build_server(request: Request) -> Any:
         characters, a <desc> saying what it shows, and colors set as attributes (fill="#4f7cac").
         No script, style, image, use, foreignObject, links, event handlers or external URLs; one
         that breaks these rules is refused with the reason. Keep the numbers in `body` too: feeds
-        show only the text."""
+        show only the text. `source_ref` is your own id for the item (e.g. retail-2026-11):
+        posting again with the same one returns the first event instead of adding a copy. There
+        are no other fields; a call with any other field is refused."""
         return await add_event(
             request,
             title,
@@ -325,6 +354,7 @@ def build_server(request: Request) -> Any:
             visible_at,
             expires_at,
             chart_svg,
+            source_ref,
         )
 
     @server.tool()
@@ -347,6 +377,8 @@ def build_server(request: Request) -> Any:
         event reopens its target. `note` says why; `tags` label the retracting event."""
         return await retract_event(request, id, note, tags)
 
+    for tool in server._tool_manager.list_tools():
+        tool.parameters["additionalProperties"] = False  # tell clients what the check enforces
     return server
 
 

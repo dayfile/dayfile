@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.8
+
+- MCP: a tool call with a field the tool does not have is refused, naming the field and listing the tool's own, instead of being run with that field silently dropped. Every tool's schema now says `additionalProperties: false`.
+- MCP: `dayfile_add_event` takes `source_ref`, your own id for the item: posting again with the same one returns the first event instead of adding a copy.
+
 ## 0.3.7
 
 - MCP: `dayfile_add_event` takes `chart_svg`, so an assistant can attach a chart through the connector. It is stored as `payload.chart_svg` and checked by the same rules the web Log uses; a chart the Log would not draw is refused with the reason, and nothing is posted.
