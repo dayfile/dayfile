@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.7
+
+- MCP: `dayfile_add_event` takes `chart_svg`, so an assistant can attach a chart through the connector. It is stored as `payload.chart_svg` and checked by the same rules the web Log uses; a chart the Log would not draw is refused with the reason, and nothing is posted.
+
 ## 0.3.6
 
 - Web: an event whose `payload.chart_svg` is a small plain SVG shows it as a chart under the text. It is drawn as an image (`data:` URL), never placed in the page; scripts, links, external references and anything over 30,000 characters are refused, and the CSP gains `data:` for images only. Feeds and the API are unchanged.

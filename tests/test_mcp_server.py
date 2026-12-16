@@ -235,3 +235,35 @@ def test_list_events_pages_back_from_a_seq(request_fn):
         server.call_tool("dayfile_list_events", {"limit": 2, "before_seq": newest[-1]["seq"]})
     )
     assert "one" in str(older) and "three" not in str(older)
+
+
+CHART = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+    '<desc>Bars show things.</desc><rect width="5" height="5" fill="#257de0"/></svg>'
+)
+
+
+def test_add_event_stores_a_chart_in_the_payload(request_fn):
+    server = m.build_server(request_fn)
+    run(server.call_tool("dayfile_add_event", {"title": "steps", "chart_svg": CHART}))
+    stored = run(m.list_events(request_fn, [], None, None, 20))[0]
+    assert stored["payload"] == {"chart_svg": CHART}
+    dated = run(m.add_event(request_fn, "x", None, [], False, 0, "2026-12-01", chart_svg=CHART))
+    assert dated["payload"] == {"due": "2026-12-01", "chart_svg": CHART}
+
+
+@pytest.mark.parametrize(
+    ("svg", "reason"),
+    [
+        (CHART.replace("<rect", "<script>x</script><rect"), "script"),
+        (CHART.replace('fill="#257de0"', 'fill="url(https://e.com/x)"'), "https:"),
+        (CHART.replace("</svg>", ""), "not well-formed"),
+        ("<div/>", "start with <svg"),
+        (CHART.replace("</svg>", "<!--" + "x" * 40_000 + "--></svg>"), "30000"),
+    ],
+)
+def test_add_event_refuses_a_chart_the_log_would_not_draw(request_fn, svg, reason):
+    server = m.build_server(request_fn)
+    with pytest.raises(Exception, match=reason):
+        run(server.call_tool("dayfile_add_event", {"title": "x", "chart_svg": svg}))
+    assert run(m.list_events(request_fn, [], None, None, 20)) == []

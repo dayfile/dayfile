@@ -10,6 +10,8 @@ import urllib.request
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from dayfile.chart import svg_problem
+
 Request = Callable[[str, str, Any], Awaitable[tuple[int, Any]]]  # method, path and query, body
 
 TOKEN_VARS = ("DAYFILE_READ_TOKEN", "DAYFILE_WRITE_TOKEN")
@@ -117,15 +119,20 @@ async def add_event(
     due: str | None,
     visible_at: str | None = None,
     expires_at: str | None = None,
+    chart_svg: str | None = None,
 ) -> dict[str, Any]:
-    """Append an event; `todo` or `due` tags it as a to-do."""
+    """Append an event; `todo` or `due` makes it a to-do; a bad `chart_svg` is refused."""
+    problem = svg_problem(chart_svg) if chart_svg is not None else None
+    if problem:
+        raise DayfileError(problem)
     event: dict[str, Any] = {"specversion": "dayfile/1", "title": title}
     all_tags = [*tags, "todo"] if (todo or due) and "todo" not in tags else tags
+    payload = {k: v for k, v in {"due": due, "chart_svg": chart_svg}.items() if v}
     optional = {
         "body": body,
         "tags": all_tags,
         "urgency": urgency,
-        "payload": {"due": due} if due else None,
+        "payload": payload,
         "visible_at": visible_at,
         "expires_at": expires_at,
     }
@@ -294,15 +301,30 @@ def build_server(request: Request) -> Any:
         due: str | None = None,
         visible_at: str | None = None,
         expires_at: str | None = None,
+        chart_svg: str | None = None,
     ) -> dict[str, Any]:
         """Append an event to the log. Set `todo` for something to be done later, `due` (a date
         such as 2026-12-01) to give it a deadline, `urgency` 0 to 3 for how loudly to notify.
         `visible_at` schedules it: it stays hidden from every read until then. `expires_at` drops
         it from reads after then. Both are ISO 8601 with the user's UTC offset or Z, such as
         2026-12-04T09:00:00+02:00. Keep the returned id of a scheduled event: it cannot be listed
-        before its time, but it can be retracted by that id."""
+        before its time, but it can be retracted by that id. `chart_svg` attaches a chart the web
+        Log draws under the text: a plain SVG with xmlns="http://www.w3.org/2000/svg", under 30,000
+        characters, a <desc> saying what it shows, and colors set as attributes (fill="#4f7cac").
+        No script, style, image, use, foreignObject, links, event handlers or external URLs; one
+        that breaks these rules is refused with the reason. Keep the numbers in `body` too: feeds
+        show only the text."""
         return await add_event(
-            request, title, body, tags or [], todo, urgency, due, visible_at, expires_at
+            request,
+            title,
+            body,
+            tags or [],
+            todo,
+            urgency,
+            due,
+            visible_at,
+            expires_at,
+            chart_svg,
         )
 
     @server.tool()
