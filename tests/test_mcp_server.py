@@ -267,3 +267,35 @@ def test_add_event_refuses_a_chart_the_log_would_not_draw(request_fn, svg, reaso
     with pytest.raises(Exception, match=reason):
         run(server.call_tool("dayfile_add_event", {"title": "x", "chart_svg": svg}))
     assert run(m.list_events(request_fn, [], None, None, 20)) == []
+
+
+def test_a_field_the_tool_does_not_have_is_refused_by_name_and_nothing_is_posted(request_fn):
+    server = m.build_server(request_fn)
+    with pytest.raises(Exception, match=r"no field payload.*chart_svg"):
+        run(server.call_tool("dayfile_add_event", {"title": "x", "payload": {"a": 1}}))
+    with pytest.raises(Exception, match="no fields links, source"):
+        run(server.call_tool("dayfile_add_event", {"title": "x", "links": [], "source": "y"}))
+    with pytest.raises(Exception, match="no field reason"):
+        run(server.call_tool("dayfile_close_todo", {"id": "ABCDEF", "reason": "done"}))
+    assert run(m.list_events(request_fn, [], None, None, 20)) == []
+
+
+def test_every_tool_schema_says_it_takes_no_other_fields(request_fn):
+    server = m.build_server(request_fn)
+    for tool in run(server.list_tools()):
+        assert tool.input_schema.get("additionalProperties") is False, tool.name
+
+
+def test_posting_again_with_the_same_source_ref_returns_the_first_event(request_fn):
+    server = m.build_server(request_fn)
+    args = {"title": "retail sales", "tags": ["econ"], "source_ref": "retail-2026-11"}
+    run(server.call_tool("dayfile_add_event", args))
+    first = run(m.list_events(request_fn, [], None, None, 20))
+    again = run(
+        m.add_event(
+            request_fn, "retail sales", None, ["econ"], False, 0, None, source_ref="retail-2026-11"
+        )
+    )
+    assert len(first) == 1 and again["id"] == first[0]["id"]
+    assert again["source"] == {"id": "adapter:mcp", "ref": "retail-2026-11"}
+    assert len(run(m.list_events(request_fn, [], None, None, 20))) == 1
