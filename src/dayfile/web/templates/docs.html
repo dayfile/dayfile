@@ -56,7 +56,7 @@ https://USERNAME.dayfile.cloud/t/READ_TOKEN/feed.atom</code></pre>
 <tr><td><code>visible_at</code></td><td></td><td>When it appears in feeds. Defaults to <code>occurred_at</code>; a future time holds it back.</td></tr>
 <tr><td><code>expires_at</code></td><td></td><td>When it stops appearing in feeds.</td></tr>
 <tr><td><code>tags</code>, <code>urgency</code></td><td></td><td>Flat strings (<code>fleet/anomaly</code> is just a convention); urgency 0 to 3. The tag <code>todo</code> makes the event a to-do with a status.</td></tr>
-<tr><td><code>payload</code></td><td></td><td>A JSON object of your own data. dayfile stores it and passes it along but does not check its shape; agree the shape with whatever reads it.</td></tr>
+<tr><td><code>payload</code></td><td></td><td>A JSON object of your own data. dayfile stores it and passes it along but does not check its shape; agree the shape with whatever reads it. The web Log draws <code>payload.chart_svg</code>, a small plain SVG string, as a chart under the event.</td></tr>
 <tr><td><code>refs</code>, <code>links</code></td><td></td><td><code>[{rel, id}]</code> and <code>[{rel, href}]</code>.</td></tr>
 <tr><td><code>audience</code></td><td></td><td>Labels that decide who may read it. Missing means <code>["self"]</code>.</td></tr>
 </table></div>

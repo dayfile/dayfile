@@ -255,6 +255,7 @@ textarea { width: 100%; font: inherit; }
 .table-wrap th { background: var(--code); }
 .table-wrap .ta-right { text-align: right; }
 .table-wrap .ta-center { text-align: center; }
+.event .chart { display: block; max-width: 100%; height: auto; margin: 4px 0 8px; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
 .event .text code { background: var(--code); border-radius: 4px; padding: 0 4px; font-size: .88em; }
 .event .text pre code { background: none; padding: 0; }
 a.icon { display: inline-flex; align-items: center; line-height: 0; }

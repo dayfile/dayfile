@@ -49,8 +49,9 @@ from dayfile.web.history import INTERVAL, StatusHistory
 
 HERE = Path(__file__).parent
 CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
-    "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; "
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; "
+    "frame-ancestors 'none'; "
     "worker-src 'self'; manifest-src 'self'"
 )
 SESSION_SECONDS = 8 * 3600
@@ -253,6 +254,7 @@ def create_web_app(
         safe_href=present.safe_href,
         stamp=present.stamp,
         payload_text=present.payload_text,
+        chart_image=present.chart_image,
         ago=lambda value: present.ago(value, clock()),
         markdown=present.markdown,
     )

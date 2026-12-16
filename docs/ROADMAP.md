@@ -7,6 +7,7 @@ Build in order. Each milestone ends with passing tests and an updated `docs/SPEC
 | Milestone | State |
 |---|---|
 | M0 to M7 | Built, tested, and documented in the spec. |
+| M21 | Chart image in the web Log: `payload.chart_svg` drawn as a sandboxed image. Built. |
 | M20 | Client and server installs: `pip install dayfile` is a client with no dependencies; `server`, `web` and `mcp` extras; `list`, `show`, `serve` and `web` commands. Released as 0.3.0. |
 | M19 | Suggestions from any model: MCP tools `dayfile_new_events` and `dayfile_suggest`, and `dayfile suggest`, a runner for any OpenAI-style chat endpoint (hosted or local). Built, and tried with LFM3-1.7B on a Jetson Orin Nano against a throwaway log (2026-12-02): about 5 seconds a post, but it suggests something for every post. |
 | M18 | Installable web app (PWA): manifest, a service worker that caches only the public shell, and an Android share target that opens the post form filled in. Built, and tried on an Android phone in Chrome over a tailnet. |
@@ -149,6 +150,16 @@ As built (spec, CLI): no base dependencies; extras `server`, `web` (includes `se
 Not in M20: separate client and server packages; a client config file; signing from a client install (`add --sign` needs `server`).
 
 Acceptance (`tests/test_client.py`, and the `client` job in CI): the base install has no dependencies; add, close, list and show work with every third-party library blocked; server commands name their extra; a redirect never carries the token; the web view signs in against a server that checks `Host`.
+
+## M21: Chart image in the web Log
+
+A sender that has a number series (an economic release, a sensor) can attach a small chart without hosting a file: `payload.chart_svg`, a plain SVG string. The web Log draws it under the event text.
+
+As built (spec, web): `present.chart_image` checks the string and returns a `data:` URL and alt text; `_event.html` shows it as `<img class="chart">`; the CSP allows `data:` for images only.
+
+Not in M21: raster images, attachments, remote pictures, images in Markdown bodies, charts in feeds or the API, any other payload field being rendered.
+
+Acceptance (`tests/test_present.py`, `tests/test_web.py`): a plain SVG gives a `data:` image with its `<desc>` as alt text; script, event handlers, `href`, `image`, `use`, `style`, `foreignObject`, DOCTYPE and entities, external or `data:` or `javascript:` values, no namespace, malformed XML, over-size and non-string values are all refused; the drawing is never in the page; the CSP allows `data:` images.
 
 ## Kickoff prompt for Claude Code
 

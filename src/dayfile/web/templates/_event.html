@@ -20,6 +20,7 @@
   <div class="text clamp">{{ e.body|markdown }}</div>
   <label class="more" for="more-{{ e.id }}"><span class="more-open">Read more</span><span class="more-close">Show less</span></label>
   {% else %}<div class="text">{{ e.body|markdown }}</div>{% endif %}{% endif %}
+  {% set chart = e.payload|chart_image if e.payload else none %}{% if chart %}<img class="chart" src="{{ chart.src }}" alt="{{ chart.alt }}" loading="lazy">{% endif %}
   {% if e.links %}<ul>{% for l in e.links %}{% set href = l.href|safe_href %}<li>{{ l.rel }}: {% if href %}<a href="{{ href }}" rel="noopener noreferrer nofollow">{{ l.href }}</a>{% else %}{{ l.href }}{% endif %}</li>{% endfor %}</ul>{% endif %}
   {% if e.refs %}<ul>{% for r in e.refs %}<li>{{ r.rel }} <code class="ref" data-id="{{ r.id }}" tabindex="0" role="button" title="Event {{ r.id }}. Click to copy the short id, Shift-click for the full id.">{{ r.id[-6:]|lower }}</code></li>{% endfor %}</ul>{% endif %}
   <div class="meta"><span title="Source: who sent this event">source: {{ e.source.id }}{% if e.tags %}, tags:{% endif %}</span>{% for t in e.tags %}<span class="chip" title="Tag: a free label for grouping events; filter by it above">{{ t }}</span>{% endfor %}</div>
