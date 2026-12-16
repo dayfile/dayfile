@@ -155,11 +155,11 @@ Acceptance (`tests/test_client.py`, and the `client` job in CI): the base instal
 
 A sender that has a number series (an economic release, a sensor) can attach a small chart without hosting a file: `payload.chart_svg`, a plain SVG string. The web Log draws it under the event text.
 
-As built (spec, web): `present.chart_image` checks the string and returns a `data:` URL and alt text; `_event.html` shows it as `<img class="chart">`; the CSP allows `data:` for images only.
+As built (spec, web): `dayfile.chart.svg_problem` checks the string (core, stdlib only), `present.chart_image` and returns a `data:` URL and alt text; `_event.html` shows it as `<img class="chart">`; the CSP allows `data:` for images only. The assistant tool `dayfile_add_event` takes `chart_svg`, checks it with the same function and refuses a bad one with the reason, so an assistant can attach a chart through the connector.
 
 Not in M21: raster images, attachments, remote pictures, images in Markdown bodies, charts in feeds or the API, any other payload field being rendered.
 
-Acceptance (`tests/test_present.py`, `tests/test_web.py`): a plain SVG gives a `data:` image with its `<desc>` as alt text; script, event handlers, `href`, `image`, `use`, `style`, `foreignObject`, DOCTYPE and entities, external or `data:` or `javascript:` values, no namespace, malformed XML, over-size and non-string values are all refused; the drawing is never in the page; the CSP allows `data:` images.
+Acceptance (`tests/test_present.py`, `tests/test_web.py`, `tests/test_mcp_server.py`): a plain SVG gives a `data:` image with its `<desc>` as alt text; script, event handlers, `href`, `image`, `use`, `style`, `foreignObject`, DOCTYPE and entities, external or `data:` or `javascript:` values, no namespace, malformed XML, over-size and non-string values are all refused; the drawing is never in the page; the CSP allows `data:` images; `dayfile_add_event` stores a good `chart_svg` and refuses a bad one with its reason, posting nothing.
 
 ## Kickoff prompt for Claude Code
 

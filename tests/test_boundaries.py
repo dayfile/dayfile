@@ -7,6 +7,7 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "dayfile"
 WEB = SRC / "web"
 # What the web app may import from the core: constants and pure helpers, never storage or routes.
 WEB_MAY_USE = {
+    "dayfile.chart",
     "dayfile.icons",
     "dayfile.ratelimit",
     "dayfile.tenancy",
