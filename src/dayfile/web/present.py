@@ -1,7 +1,9 @@
 """Turning stored events into things that are safe to show a person."""
 
+import base64
 import json
 import re
+import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -45,6 +47,46 @@ def payload_text(payload: Any, limit: int = 2000) -> str:
     """Pretty JSON for a payload, cut at `limit` characters."""
     text = json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False, default=str)
     return text if len(text) <= limit else text[:limit] + "\n…"
+
+
+SVG_NS = "http://www.w3.org/2000/svg"
+SVG_LIMIT = 30_000
+SVG_DECLARATION = re.compile(r"<!\s*(doctype|entity)", re.IGNORECASE)
+SVG_BANNED_TAGS = frozenset(
+    {"script", "foreignobject", "image", "use", "style", "a", "iframe", "object", "embed"}
+)
+SVG_BANNED_VALUES = re.compile(r"https?:|data:|javascript:|@import", re.IGNORECASE)
+
+
+def chart_image(payload: Any) -> dict[str, str] | None:
+    """Return `{src, alt}` for `payload["chart_svg"]` if it is a small, plain SVG, else None.
+
+    The SVG is only ever shown through an <img> (so a browser runs no script in it and loads
+    nothing it points to); these checks refuse anything that is not plain drawing as well.
+    """
+    svg = payload.get("chart_svg") if isinstance(payload, dict) else None
+    if not isinstance(svg, str) or not svg.startswith("<svg") or len(svg) > SVG_LIMIT:
+        return None
+    if SVG_DECLARATION.search(svg):
+        return None  # no DOCTYPE or entities, so the parser below has nothing to expand
+    try:
+        root = ET.fromstring(svg)
+    except (ET.ParseError, ValueError):
+        return None
+    if root.tag != f"{{{SVG_NS}}}svg":
+        return None
+    for node in root.iter():
+        tag = node.tag if isinstance(node.tag, str) else ""
+        if tag.rpartition("}")[2].lower() in SVG_BANNED_TAGS:
+            return None
+        for name, value in node.attrib.items():
+            local = name.rpartition("}")[2].lower()
+            if local.startswith("on") or local == "href" or SVG_BANNED_VALUES.search(value):
+                return None
+    desc = root.find(f"{{{SVG_NS}}}desc")
+    alt = (desc.text or "").strip()[:300] if desc is not None else ""
+    src = "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+    return {"src": src, "alt": alt or "Chart"}
 
 
 def ago(value: Any, now: str) -> str:

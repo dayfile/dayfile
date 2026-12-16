@@ -448,6 +448,24 @@ def test_hostile_event_text_is_escaped_everywhere(web, backend):
     assert "&lt;script&gt;alert(1)" in page
 
 
+def test_a_chart_in_the_payload_is_shown_as_an_image_and_never_inline(web, backend):
+    good = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+        '<desc>Bars show things.</desc><rect width="5" height="5"/></svg>'
+    )
+    backend.post(title="with chart", payload={"chart_svg": good})
+    evil = good.replace("<rect", "<script>x</script><rect")
+    backend.post(title="bad chart", payload={"chart_svg": evil})
+    sign_in(web, backend)
+    response = web.get("/log")
+    page = response.text
+    assert page.count('class="chart"') == 1  # only the plain one is drawn
+    assert 'src="data:image/svg+xml;base64,' in page and 'alt="Bars show things."' in page
+    # the drawing itself is never placed in the page
+    assert 'width="5" height="5"' not in page and "<script>x" not in page
+    assert "img-src 'self' data:" in response.headers["content-security-policy"]
+
+
 def test_only_safe_links_become_links(web, backend):
     backend.post(
         title="links",

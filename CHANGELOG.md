@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Web: an event whose `payload.chart_svg` is a small plain SVG shows it as a chart under the text. It is drawn as an image (`data:` URL), never placed in the page; scripts, links, external references and anything over 30,000 characters are refused, and the CSP gains `data:` for images only. Feeds and the API are unchanged.
+
 ## 0.3.5
 
 - Pagination. `GET /events` takes `before_seq` (the newest events older than that `seq`) and answers `older_seq`, the value for the next page back, or null. `history_of=<id>` (repeatable) returns what closed, replaced or retracted those events.

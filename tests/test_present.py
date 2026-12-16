@@ -112,3 +112,52 @@ def test_markdown_stays_fast_on_hostile_bodies():
         started = time.perf_counter()
         html(body)
         assert time.perf_counter() - started < 5, piece
+
+
+GOOD_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="10" height="10">'
+    "<title>T</title><desc>Bars show things.</desc>"
+    '<rect width="5" height="5" fill="#257de0"/></svg>'
+)
+
+
+def test_chart_image_accepts_a_small_plain_svg():
+    import base64
+
+    from dayfile.web.present import chart_image
+
+    got = chart_image({"chart_svg": GOOD_SVG})
+    assert got is not None and got["src"].startswith("data:image/svg+xml;base64,")
+    assert base64.b64decode(got["src"].split(",", 1)[1]).decode() == GOOD_SVG
+    assert got["alt"] == "Bars show things."
+    no_desc = GOOD_SVG.replace("<desc>Bars show things.</desc>", "")
+    assert chart_image({"chart_svg": no_desc})["alt"] == "Chart"
+
+
+def test_chart_image_refuses_anything_that_is_not_a_plain_svg():
+    from dayfile.web.present import chart_image
+
+    xml_ns = 'xmlns="http://www.w3.org/2000/svg"'
+    bad = [
+        GOOD_SVG.replace("<rect", "<script>alert(1)</script><rect"),
+        GOOD_SVG.replace("<svg ", '<svg onload="alert(1)" '),
+        GOOD_SVG.replace("<rect", '<image href="https://example.com/x.png"/><rect'),
+        GOOD_SVG.replace("<rect", '<use href="#a"/><rect'),
+        GOOD_SVG.replace("<rect", "<foreignObject><p>x</p></foreignObject><rect"),
+        GOOD_SVG.replace("<rect", "<style>rect{fill:red}</style><rect"),
+        GOOD_SVG.replace('fill="#257de0"', 'fill="url(https://example.com/x)"'),
+        GOOD_SVG.replace('fill="#257de0"', 'fill="javascript:alert(1)"'),
+        f'<!DOCTYPE svg [<!ENTITY a "aaaa">]><svg {xml_ns}><title>&a;</title></svg>',
+        f'<?xml version="1.0"?><svg {xml_ns}/>',
+        GOOD_SVG.replace(xml_ns, ""),
+        GOOD_SVG.replace("</svg>", ""),
+        GOOD_SVG.replace("</svg>", "<!--" + "x" * 40_000 + "--></svg>"),
+        GOOD_SVG.replace("<rect", "<rect\x00"),
+        "<div>not an svg</div>",
+        "",
+        5,
+    ]
+    for svg in bad:
+        assert chart_image({"chart_svg": svg}) is None, svg[:80]
+    for payload in (None, [], "x", {}, {"chart_svg": None}, {"other": GOOD_SVG}):
+        assert chart_image(payload) is None
