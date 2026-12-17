@@ -63,7 +63,7 @@ CLOSERS = {"close": "completes", "retract": "retracts"}
 LIFECYCLE = ("completes", "supersedes", "retracts")
 _TIME = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
 RELEASED = re.compile(rf"{_TIME}(~{_TIME}~\d{{1,18}})?")  # the API's released_cursor
-LIMITS = (50, 100, 200)
+LIMITS = (10, 25, 50, 100, 200)  # cards per page; the first is the default
 TAB_CAP = 500  # cards a live page collects before it stops adding more
 MAX_TAGS = 5
 SECURITY_TXT_EXPIRES = "2027-11-12T00:00:00Z"  # renew yearly; a test warns 30 days before
@@ -265,7 +265,15 @@ def create_web_app(
     # Static files are cached for a week, so the page links carry a hash of the file they name.
     templates.env.globals["asset_v"] = {
         name: hashlib.sha256((HERE / "static" / name).read_bytes()).hexdigest()[:10]
-        for name in ("site.css", "log.js", "tokens.js", "settings.js", "copy-id.js", "pwa.js")
+        for name in (
+            "site.css",
+            "log.js",
+            "tokens.js",
+            "settings.js",
+            "copy-id.js",
+            "pwa.js",
+            "page-size.js",
+        )
     }
     open_signup = (signup or os.environ.get("DAYFILE_SIGNUP", "invite")) == "open"
     templates.env.globals["open_signup"] = open_signup  # else an invite code is needed

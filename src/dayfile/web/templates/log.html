@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ "Log" if single_log else slug }} · dayfile{% endblock %}
-{% block head %}<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true}'>{% endblock %}
+{% block head %}<script src="/static/page-size.js?v={{ asset_v["page-size.js"] }}"></script><meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true}'>{% endblock %}
 {% block main %}
 <div class="bar">
   <h1>{{ "Log" if single_log else slug }}</h1>
@@ -39,9 +39,17 @@
   </div>
   {% else %}<p class="empty" id="empty-state">{{ "Nothing on this page." if newest_url else "Nothing here yet." }}</p>{% endif %}{% endif %}
 </section>
-{% if older_url or newest_url %}<nav class="pager" aria-label="Pages">
+{% if events or older_url or newest_url %}<nav class="pager" aria-label="Pages">
   {% if newest_url %}<a class="button ghost" href="{{ newest_url }}">Newest</a>{% endif %}
   {% if older_url %}<a class="button ghost" href="{{ older_url }}">Older</a>{% endif %}
+  <form class="page-size" method="get" action="/log">
+    {% for k, v in filters.view() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    <label for="page-size">Show</label>
+    <select id="page-size" name="limit" title="Cards per page; changing it goes back to the newest events">
+      {% for n in limits %}<option value="{{ n }}"{% if n == filters.limit %} selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select>
+    <button class="ghost" type="submit" data-page-size-go>Go</button>
+  </form>
 </nav>{% endif %}
 {% if nav_state == "account" %}
 <dialog id="post-dialog" class="modal" aria-labelledby="post-h">

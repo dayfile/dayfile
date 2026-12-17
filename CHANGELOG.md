@@ -2,6 +2,7 @@
 
 ## 0.3.9
 
+- Web: a "Show" select next to Older/Newest sets the cards per page: 10 (the new default), 25, 50, 100 or 200. The size stays in the address (`?limit=25`) through paging and filters, and the browser remembers your last choice; a size in the address wins. Changing it goes back to the newest events.
 - Web: a chart is part of the event's body. It sits after the text inside the same collapsible box, so it no longer overlaps "Read more"; collapsing clips text and chart together, and expanding shows the whole chart above "Show less". A short text with a tall chart now gets "Read more" too. Charts are centered and scale down to the card.
 
 ## 0.3.8

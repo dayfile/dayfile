@@ -568,7 +568,7 @@ def test_filters_are_forwarded_and_validated(web, backend):
     ]
     web.get("/log?limit=99999&status=bogus&tag=Bad!")
     params = backend.calls[-1][2]
-    assert ("limit", "50") in params
+    assert ("limit", "10") in params
     assert not [1 for k, _ in params if k in ("tag", "status")]
 
 
@@ -906,19 +906,19 @@ def test_older_events_are_reached_page_by_page_and_older_pages_do_not_poll(web, 
     for _ in range(120):
         backend.post(tags=["x"])
     sign_in(web, backend)
-    first = web.get("/log?tag=x").text
+    first = web.get("/log?tag=x&limit=50").text
     assert sorted(set(shown_titles(first))) == list(range(71, 121))
     assert link(first, "Newest") is None
     second = web.get(link(first, "Older")).text
     assert sorted(set(shown_titles(second))) == list(range(21, 71))
     assert "hx-get=" not in second and "tag=x" in link(second, "Older")
-    assert link(second, "Newest") == "/log?tag=x"
+    assert link(second, "Newest") == "/log?tag=x&limit=50"
     last = web.get(link(second, "Older")).text
     assert sorted(set(shown_titles(last))) == list(range(1, 21))
     assert link(last, "Older") is None
 
 
-def test_the_page_size_is_kept_while_paging_and_a_short_log_has_no_pager(web, backend):
+def test_the_page_size_is_kept_while_paging_and_a_short_log_has_no_older_link(web, backend):
     for _ in range(3):
         backend.post()
     sign_in(web, backend)
@@ -928,6 +928,95 @@ def test_the_page_size_is_kept_while_paging_and_a_short_log_has_no_pager(web, ba
     older = link(web.get("/log?limit=100").text, "Older")
     assert "limit=100" in older
     assert "limit=100" in link(web.get(older).text, "Newest")
+
+
+def size_form(page):
+    """The page-size form next to the pager: its hidden fields and selected size."""
+    form = re.search(r'<form class="page-size".*?</form>', page, re.S)
+    assert form, "no page-size form"
+    hidden = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', form.group(0)))
+    chosen = re.findall(r'<option value="(\d+)" selected', form.group(0))
+    sizes = re.findall(r'<option value="(\d+)"', form.group(0))
+    return form.group(0), hidden, chosen, sizes
+
+
+def test_the_default_page_size_is_10(web, backend):
+    for _ in range(30):
+        backend.post()
+    sign_in(web, backend)
+    page = web.get("/log").text
+    events_call = [c for c in backend.calls if "history_of" not in dict(c[2])][-1]
+    assert ("limit", "10") in events_call[2]
+    assert sorted(set(shown_titles(page))) == list(range(21, 31))
+    form, _, chosen, sizes = size_form(page)
+    assert sizes == ["10", "25", "50", "100", "200"] and chosen == ["10"]
+    assert '<label for="page-size">Show</label>' in form
+    pager = page[page.index('<nav class="pager"') :]
+    assert '<form class="page-size"' in pager  # next to Older / Newest
+
+
+@pytest.mark.parametrize("size", [10, 25, 50, 100, 200])
+def test_each_page_size_is_sent_as_limit_and_shown_as_chosen(web, backend, size):
+    for _ in range(3):
+        backend.post()
+    sign_in(web, backend)
+    page = web.get(f"/log?limit={size}").text
+    events_call = [c for c in backend.calls if ("history_of" not in dict(c[2]))][-1]
+    assert ("limit", str(size)) in events_call[2]
+    assert size_form(page)[2] == [str(size)]
+
+
+@pytest.mark.parametrize("bad", ["7", "0", "-25", "25.0", "abc", "1000", ""])
+def test_an_invalid_page_size_falls_back_to_10(web, backend, bad):
+    backend.post()
+    sign_in(web, backend)
+    page = web.get(f"/log?limit={bad}").text
+    events_call = [c for c in backend.calls if ("history_of" not in dict(c[2]))][-1]
+    assert ("limit", "10") in events_call[2]
+    assert size_form(page)[2] == ["10"]
+
+
+def test_paging_forward_and_back_with_size_25(web, backend):
+    for _ in range(60):
+        backend.post(tags=["x"])
+    sign_in(web, backend)
+    first = web.get("/log?tag=x&limit=25").text
+    assert sorted(set(shown_titles(first))) == list(range(36, 61))
+    second_url = link(first, "Older")
+    assert "limit=25" in second_url and "tag=x" in second_url
+    second = web.get(second_url).text
+    assert sorted(set(shown_titles(second))) == list(range(11, 36))
+    third = web.get(link(second, "Older")).text
+    assert sorted(set(shown_titles(third))) == list(range(1, 11))
+    assert link(third, "Older") is None
+    back = web.get(link(third, "Newest")).text
+    assert sorted(set(shown_titles(back))) == list(range(36, 61))
+
+
+def test_changing_the_size_keeps_filters_and_goes_back_to_the_newest_page(web, backend):
+    for _ in range(40):
+        backend.post(tags=["x"])
+    sign_in(web, backend)
+    older = web.get(link(web.get("/log?tag=x&status=all&limit=25").text, "Older")).text
+    form, hidden, chosen, _ = size_form(older)
+    assert 'method="get"' in form and 'action="/log"' in form
+    assert hidden == {"tag": "x", "status": "all"} and chosen == ["25"]  # no `before`
+    filters = re.search(r'<form class="filters".*?</form>', older, re.S).group(0)
+    assert '<input type="hidden" name="limit" value="25">' in filters  # Apply keeps the size
+    assert 'name="before"' not in filters
+
+
+def test_the_page_size_script_remembers_the_choice_and_a_url_limit_wins(web, backend):
+    backend.post()
+    sign_in(web, backend)
+    page = web.get("/log").text
+    head = page[: page.index("</head>")]
+    assert re.search(r'<script src="/static/page-size\.js\?v=\w+"></script>', head)  # before draw
+    js = (Path(web_client.__file__).parent / "static" / "page-size.js").read_text()
+    assert "localStorage" in js and "try" in js and "catch" in js
+    assert '"10", "25", "50", "100", "200"' in js
+    assert 'searchParams.has("limit")' in js  # a size in the URL wins over the stored one
+    assert 'delete("before")' in js  # a restored size starts at the newest page
 
 
 @pytest.mark.parametrize("before", ["x", "-1", "0", "9" * 30])

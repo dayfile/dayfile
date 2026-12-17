@@ -276,3 +276,19 @@ def test_an_event_the_viewer_cannot_read_is_not_closed(srv, tmp_path):
     )
     web_missing = web.post("/log/event/01JC8Z4Q7M2X9K3T5W6P8R0009/close", headers=ORIGIN)
     assert "could+not+be+found" in web_missing.headers["location"]
+
+
+def test_page_size_works_in_the_single_log_view(srv):
+    for i in range(30):
+        srv.api.post(
+            "/events",
+            json={"title": f"job {i}"},
+            headers={"Authorization": f"Bearer {srv.write}"},
+        )
+    web = srv.web()
+    sign_in(srv, web)
+    default = web.get("/log").text
+    assert default.count("<article") == 10 and '<form class="page-size"' in default
+    page = web.get("/log?limit=25").text
+    assert page.count("<article") == 25
+    assert '<option value="25" selected' in page and "limit=25" in page
