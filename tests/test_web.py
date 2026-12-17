@@ -217,6 +217,66 @@ def test_a_long_body_is_clamped_behind_read_more_and_a_short_one_is_not(backend)
     assert text.count("Read more") == 2 and "word word" in text  # the whole text is still there
 
 
+FULL_WIDTH_CHART = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 220" width="100%">'
+    '<desc>Tall.</desc><rect width="5" height="5"/></svg>'
+)
+SMALL_CHART = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" width="100" height="40">'
+    '<desc>Small.</desc><rect width="5" height="5"/></svg>'
+)
+
+
+def card(page, eid):
+    """Return the HTML of the event card holding `eid`."""
+    start = page.rindex("<article", 0, page.index(f'data-id="{eid}"'))
+    return page[start : page.index("</article>", start)]
+
+
+def test_a_chart_sits_inside_the_collapsible_text_before_the_button(backend):
+    long_id = backend.post(body="word " * 200, payload={"chart_svg": SMALL_CHART})
+    web = make_web(backend)
+    sign_in(web, backend)
+    html = card(web.get("/log").text, long_id)
+    box = html.index('<div class="text clamp">')
+    end = html.index("</div>", box)
+    assert box < html.index('class="chart"') < end < html.index('<label class="more"')
+    assert html.index("word word") < html.index('class="chart"')  # after the text
+
+
+def test_a_tall_chart_gets_read_more_even_with_short_or_no_text(backend):
+    short_id = backend.post(body="a short note", payload={"chart_svg": FULL_WIDTH_CHART})
+    bare_id = backend.post(payload={"chart_svg": FULL_WIDTH_CHART})
+    small_id = backend.post(body="a short note", payload={"chart_svg": SMALL_CHART})
+    web = make_web(backend)
+    sign_in(web, backend)
+    page = web.get("/log").text
+    for eid in (short_id, bare_id):
+        html = card(page, eid)
+        assert '<div class="text clamp">' in html and f'for="more-{eid}"' in html
+        assert html.index('class="chart"') < html.index('<label class="more"')
+    small = card(page, small_id)
+    assert f"more-{small_id}" not in small and '<div class="text">' in small
+    assert small.index('<div class="text">') < small.index('class="chart"')
+
+
+def test_chart_height_is_estimated_from_its_size_at_the_widest_card():
+    from dayfile.web.present import chart_height
+
+    assert chart_height(FULL_WIDTH_CHART) == pytest.approx(670 * 220 / 360, abs=1)
+    assert chart_height(SMALL_CHART) == 40
+    wide = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1340 100" width="1340"/>'
+    assert chart_height(wide) == pytest.approx(50, abs=1)  # scaled down to the card
+    assert chart_height('<svg xmlns="http://www.w3.org/2000/svg"/>') == 150  # browser default
+
+
+def test_chart_css_centers_and_scales_it():
+    css = (Path(web_client.__file__).parent / "static" / "site.css").read_text()
+    rule = css[css.index(".event .chart {") :].split("}", 1)[0]
+    for part in ("display: block", "max-width: 100%", "height: auto", "margin: 4px auto 8px"):
+        assert part in rule
+
+
 def test_robots_keeps_the_signed_in_pages_out_of_search(web):
     text = web.get("/robots.txt").text
     assert "Disallow: /log" in text and "Disallow: /login" in text

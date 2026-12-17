@@ -1,6 +1,6 @@
 [project]
 name = "dayfile"
-version = "0.3.8"
+version = "0.3.9"
 description = "A personal, append-only event log exposed as feed views."
 readme = "README.md"
 requires-python = ">=3.11"

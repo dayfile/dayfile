@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.9
+
+- Web: a chart is part of the event's body. It sits after the text inside the same collapsible box, so it no longer overlaps "Read more"; collapsing clips text and chart together, and expanding shows the whole chart above "Show less". A short text with a tall chart now gets "Read more" too. Charts are centered and scale down to the card.
+
 ## 0.3.8
 
 - MCP: a tool call with a field the tool does not have is refused, naming the field and listing the tool's own, instead of being run with that field silently dropped. Every tool's schema now says `additionalProperties: false`.
