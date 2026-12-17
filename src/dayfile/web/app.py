@@ -255,6 +255,7 @@ def create_web_app(
         stamp=present.stamp,
         payload_text=present.payload_text,
         chart_image=present.chart_image,
+        needs_more=present.needs_more,
         ago=lambda value: present.ago(value, clock()),
         markdown=present.markdown,
     )

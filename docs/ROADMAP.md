@@ -160,7 +160,7 @@ As built (spec, web): `dayfile.chart.svg_problem` checks the string (core, stdli
 
 Not in M21: raster images, attachments, remote pictures, images in Markdown bodies, charts in feeds or the API, any other payload field being rendered.
 
-Acceptance (`tests/test_present.py`, `tests/test_web.py`, `tests/test_mcp_server.py`): a plain SVG gives a `data:` image with its `<desc>` as alt text; script, event handlers, `href`, `image`, `use`, `style`, `foreignObject`, DOCTYPE and entities, external or `data:` or `javascript:` values, no namespace, malformed XML, over-size and non-string values are all refused; the drawing is never in the page; the CSP allows `data:` images; `dayfile_add_event` stores a good `chart_svg` and refuses a bad one with its reason, posting nothing.
+Acceptance (`tests/test_present.py`, `tests/test_web.py`, `tests/test_mcp_server.py`): a plain SVG gives a `data:` image with its `<desc>` as alt text; script, event handlers, `href`, `image`, `use`, `style`, `foreignObject`, DOCTYPE and entities, external or `data:` or `javascript:` values, no namespace, malformed XML, over-size and non-string values are all refused; the drawing is never in the page; the CSP allows `data:` images; `dayfile_add_event` stores a good `chart_svg` and refuses a bad one with its reason, posting nothing; the chart sits inside the body's collapsible box after the text, before Read more, and a short text with a tall chart is clamped too (0.3.9).
 
 ## Kickoff prompt for Claude Code
 

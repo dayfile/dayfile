@@ -3,6 +3,7 @@
 import base64
 import json
 import re
+import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -50,17 +51,64 @@ def payload_text(payload: Any, limit: int = 2000) -> str:
     return text if len(text) <= limit else text[:limit] + "\n…"
 
 
-def chart_image(payload: Any) -> dict[str, str] | None:
-    """Return `{src, alt}` for `payload["chart_svg"]` if it is a small, plain SVG, else None.
+# Card geometry from site.css: body text 18px/1.6, collapsed text box 13em, card content about
+# 670px wide at most (46rem column) and about 294px on a 360px phone.
+CARD_WIDTH = 670
+LINE_HEIGHT = 18 * 1.6
+CLAMP_HEIGHT = 13 * 18
+PHONE_LINE_CHARS = 34
+CHART_MARGIN = 14  # 4px above, 8px below, 1px border each side
+SVG_LENGTH = re.compile(r"\s*([0-9]*\.?[0-9]+)\s*(px)?\s*")
+
+
+def chart_image(payload: Any) -> dict[str, Any] | None:
+    """Return `{src, alt, height}` for `payload["chart_svg"]` if it is a small, plain SVG.
 
     The SVG is only ever shown through an <img> (so a browser runs no script in it and loads
     nothing it points to); `dayfile.chart.svg_problem` refuses anything that is not plain drawing.
+    `height` is the most it can take up in a card, in CSS pixels. Anything else gives None.
     """
     svg = payload.get("chart_svg") if isinstance(payload, dict) else None
     if not isinstance(svg, str) or svg_problem(svg):
         return None
     src = "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
-    return {"src": src, "alt": svg_alt(svg)}
+    return {"src": src, "alt": svg_alt(svg), "height": chart_height(svg)}
+
+
+def chart_height(svg: str) -> float:
+    """Estimate a chart's drawn height in the widest card: it is scaled down, never up."""
+    root = ET.fromstring(svg)
+    width, height = _length(root.get("width")), _length(root.get("height"))
+    box = [float(x) for x in re.split(r"[\s,]+", root.get("viewBox", "").strip()) if x][2:4]
+    ratio = box[1] / box[0] if len(box) == 2 and box[0] > 0 else None
+    if ratio is None and width and height:
+        ratio = height / width
+    if ratio is None:
+        return min(height or 150.0, CLAMP_HEIGHT * 2)  # no shape: browsers draw 300x150
+    drawn = min(width or CARD_WIDTH, CARD_WIDTH)  # a % width or none fills the card
+    return drawn * ratio
+
+
+def _length(value: str | None) -> float | None:
+    """A width or height attribute in pixels, or None for a percentage, unit or nothing."""
+    match = SVG_LENGTH.fullmatch(value) if value else None
+    return float(match.group(1)) if match else None
+
+
+def needs_more(body: str | None, chart: dict[str, Any] | None) -> bool:
+    """Whether a card's text and chart are too tall to show whole, so it gets Read more.
+
+    Text is measured at phone width and the chart at the widest card, the larger of each, so
+    content is never clipped without the button.
+    """
+    body = body or ""
+    if len(body) > 700 or body.count("\n") >= 12:
+        return True
+    if not chart:
+        return False
+    lines = sum(max(1, -(-len(line) // PHONE_LINE_CHARS)) for line in body.split("\n"))
+    text = lines * LINE_HEIGHT if body else 0
+    return text + chart["height"] + CHART_MARGIN > CLAMP_HEIGHT
 
 
 def ago(value: Any, now: str) -> str:
