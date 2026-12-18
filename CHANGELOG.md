@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Web: a Log page now shows as many cards as its size (10 by default) when the log has that many. Closing, replacing and retracting events, which are not cards, used to count toward the page and then be dropped, so a page could show far fewer. `GET /events` takes `hide_closing=1` to leave them out before the limit; the API and feeds still list them by default.
+
 ## 0.3.9
 
 - Web: a "Show" select next to Older/Newest sets the cards per page: 10 (the new default), 25, 50, 100 or 200. The size stays in the address (`?limit=25`) through paging and filters, and the browser remembers your last choice; a size in the address wins. Changing it goes back to the newest events.

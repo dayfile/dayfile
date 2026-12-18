@@ -9,7 +9,7 @@ from dayfile.timefmt import normalize, parse_duration
 
 DEFAULT_LIMIT, MAX_LIMIT = 50, 200
 MULTI = {"tag": "tags", "tag_any": "tag_any", "status": "statuses", "history_of": "history_of"}
-SCALARS = ("within", "since_seq", "limit", "released_after", "before_seq")
+SCALARS = ("within", "since_seq", "limit", "released_after", "before_seq", "hide_closing")
 MAX_HISTORY = 200  # ids in one `history_of` query: one page of events
 STATUSES = ("open", "closed", "superseded", "retracted", "none")
 ALIASES = {"done": "closed"}  # the old name, still accepted in saved feeds and bookmarks
@@ -35,12 +35,13 @@ class FeedQuery:
     limit: int = DEFAULT_LIMIT
     before_seq: int | None = None  # page back: the newest events older than this `seq`
     history_of: list[str] = field(default_factory=list)  # what closed or retracted these ids
+    hide_closing: bool = False  # leave out events that close, replace or retract another
 
 
 def api_only(q: "FeedQuery") -> None:
     """Refuse the parameters that only `GET /events` takes."""
-    if q.before_seq is not None or q.history_of:
-        raise QueryError("before_seq and history_of work only on /events")
+    if q.before_seq is not None or q.history_of or q.hide_closing:
+        raise QueryError("before_seq, history_of and hide_closing work only on /events")
 
 
 def parse_query(pairs: Iterable[tuple[str, str]]) -> FeedQuery:
@@ -121,6 +122,11 @@ def _set_scalar(q: FeedQuery, name: str, value: str) -> None:
             set_released(q, value)
         except ValueError as e:
             raise QueryError(f"released_after: {e}") from None
+        return
+    if name == "hide_closing":
+        if value not in ("0", "1"):
+            raise QueryError(f"hide_closing must be 0 or 1, got {value!r}")
+        q.hide_closing = value == "1"
         return
     if not re.fullmatch(r"[0-9]+", value):
         raise QueryError(f"{name} must be a non-negative integer, got {value!r}")

@@ -1050,3 +1050,18 @@ def test_an_open_tab_stops_adding_events_after_about_500(web, backend):
         url = poller_url(page)
     assert "hx-get=" not in page and link(page, "Show the newest") == "/log"
     assert shown_titles(page)  # what arrived is still shown
+
+
+def test_a_page_counts_only_the_cards_it_shows(web, backend):
+    """Closing and retracting events are not cards, so they must not use up the page size."""
+    ids = [backend.post(tags=["todo"]) for _ in range(16)]
+    for target in ids[:5]:
+        backend.post(title="mistake", refs=[{"rel": "retracts", "id": target}])
+    for target in ids[5:8]:
+        backend.post(title="finished", refs=[{"rel": "completes", "id": target}])
+    sign_in(web, backend)
+    first = web.get("/log").text
+    assert shown_titles(first) == list(range(16, 6, -1))  # 10 visible cards, newest first
+    rest = web.get(link(first, "Older")).text
+    assert shown_titles(rest) == [6]  # nothing skipped or repeated across the pages
+    assert link(rest, "Older") is None
