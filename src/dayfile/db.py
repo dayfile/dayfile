@@ -286,6 +286,11 @@ def query_events(
             " UNION SELECT s.seq, s.id FROM chain c JOIN event_refs r ON r.target_id = c.id"
             f" JOIN events s ON s.seq = r.seq WHERE {step}) SELECT seq FROM chain)"
         )
+    if q.hide_closing:  # before the LIMIT, so a page is full of what the reader shows
+        where.append(
+            "NOT EXISTS (SELECT 1 FROM event_refs hr WHERE hr.seq = e.seq"
+            " AND hr.rel IN ('completes', 'supersedes', 'retracts'))"
+        )
     if q.as_of is not None:  # the rest of a burst, as the log was released at its first page
         where.append(f"e.visible_at <= {bind(q.as_of)}")
         where.append(f"e.seq > {bind(q.after_seq)}")

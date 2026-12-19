@@ -413,6 +413,9 @@ def test_paging_back_keeps_the_filters_and_does_not_shift_when_events_arrive(cli
         "before_seq=3&before_seq=2",
         "history_of=nope",
         "&".join(f"history_of={eid(n)}" for n in range(201)),
+        "hide_closing=yes",
+        "hide_closing=2",
+        "hide_closing=1&hide_closing=1",
     ],
 )
 def test_bad_paging_queries_are_refused(client, query):
@@ -420,9 +423,24 @@ def test_bad_paging_queries_are_refused(client, query):
 
 
 @pytest.mark.parametrize("path", ["/feed.json", "/events/stream"])
-@pytest.mark.parametrize("query", ["before_seq=3", f"history_of={eid(1)}"])
+@pytest.mark.parametrize("query", ["before_seq=3", f"history_of={eid(1)}", "hide_closing=1"])
 def test_feeds_and_the_stream_do_not_take_the_api_only_parameters(client, path, query):
     assert client.get(f"{path}?{query}").status_code == 400
+
+
+def test_hide_closing_fills_the_page_before_the_limit_and_pages_without_gaps(client):
+    client.post("/events", json=[ev(n, tags=["todo"]) for n in range(1, 7)])
+    client.post("/events", json=[closing(7, 1, "retracts"), closing(8, 2), closing(9, 3)])
+    client.post("/events", json=ev(10, refs=[{"rel": "supersedes", "id": eid(4)}]))
+    client.post("/events", json=ev(11, refs=[{"rel": "replies-to", "id": eid(5)}]))
+    r = client.get("/events", params={"limit": 3, "hide_closing": 1})
+    assert titles(r) == ["e5", "e6", "e11"]  # a reply is a card of its own
+    r = client.get(
+        "/events", params={"limit": 3, "hide_closing": 1, "before_seq": r.json()["older_seq"]}
+    )
+    assert titles(r) == ["e2", "e3"] and r.json()["older_seq"] is None  # e1 retracted, e4 replaced
+    r = client.get("/events", params={"limit": 3, "hide_closing": 0})
+    assert titles(r) == ["e9", "e10", "e11"]
 
 
 def test_history_of_follows_the_chain_however_far_back_the_target_is(client):

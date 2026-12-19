@@ -87,9 +87,11 @@ class Filters:
     errors: list[str] = field(default_factory=list)
     before: int = 0  # 0: the newest page; otherwise events older than this `seq`
 
-    def api(self, limit: int | None = None) -> list[tuple[str, str]]:
-        """The query for `GET /events`."""
+    def api(self, limit: int | None = None, closing: bool = False) -> list[tuple[str, str]]:
+        """The query for `GET /events`; without `closing`, only events that make cards."""
         params = [("limit", str(limit or self.limit))]
+        if not closing:  # closing events are not cards, so they must not use up the page
+            params.append(("hide_closing", "1"))
         params += [("tag", t) for t in self.tags]
         params += [("status", s) for s in STATUSES[self.status]]
         if self.before:
@@ -271,6 +273,7 @@ def create_web_app(
             "tokens.js",
             "settings.js",
             "copy-id.js",
+            "cards.js",
             "pwa.js",
             "page-size.js",
         )
@@ -1774,7 +1777,11 @@ def create_web_app(
         filters = parse_filters(request.query_params)
         filters.before = 0  # only the newest page follows the log
         shown = int(n) if n.isascii() and n.isdigit() and len(n) <= 6 else 0
-        params = [("since_seq", after), ("released_after", released), *filters.api(limit=200)]
+        params = [
+            ("since_seq", after),
+            ("released_after", released),
+            *filters.api(limit=200, closing=True),
+        ]
         result: ApiResult = await run_in_threadpool(request.app.state.fetch, who[0], who[1], params)
         if result.status in (401, 403, 404):
             return lapsed_poll(request)
