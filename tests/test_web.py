@@ -1065,3 +1065,20 @@ def test_a_page_counts_only_the_cards_it_shows(web, backend):
     rest = web.get(link(first, "Older")).text
     assert shown_titles(rest) == [6]  # nothing skipped or repeated across the pages
     assert link(rest, "Older") is None
+
+
+def test_a_chart_is_a_button_that_opens_it_large(backend):
+    eid = backend.post(body="a short note", payload={"chart_svg": SMALL_CHART})
+    web = make_web(backend)
+    sign_in(web, backend)
+    page = web.get("/log").text
+    html = card(page, eid)
+    zoom = html.index('<button type="button" class="chart-zoom"')
+    assert zoom < html.index('class="chart"') < html.index("</button>", zoom)
+    assert 'aria-label="Enlarge chart: Small."' in html
+    assert "/static/cards.js?v=" in page  # opens the dialog and expands cards on a tap
+
+
+def test_the_card_script_loads_signed_out_too(backend):
+    web = make_web(backend)
+    assert "/static/cards.js?v=" in web.get("/demo").text

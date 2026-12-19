@@ -273,6 +273,7 @@ def create_web_app(
             "tokens.js",
             "settings.js",
             "copy-id.js",
+            "cards.js",
             "pwa.js",
             "page-size.js",
         )

@@ -17,7 +17,7 @@
   </div>
   <h3>{{ e.title }}</h3>
   {% set chart = e.payload|chart_image if e.payload else none %}
-  {% if e.body or chart %}{% set inner %}{% if e.body %}{{ e.body|markdown }}{% endif %}{% if chart %}<img class="chart" src="{{ chart.src }}" alt="{{ chart.alt }}" loading="lazy">{% endif %}{% endset %}
+  {% if e.body or chart %}{% set inner %}{% if e.body %}{{ e.body|markdown }}{% endif %}{% if chart %}<button type="button" class="chart-zoom" aria-label="Enlarge chart: {{ chart.alt }}" title="Show the chart larger"><img class="chart" src="{{ chart.src }}" alt="{{ chart.alt }}" loading="lazy"></button>{% endif %}{% endset %}
   {% if e.body|needs_more(chart) %}<input type="checkbox" class="more-toggle" id="more-{{ e.id }}" aria-label="Show the whole text of this event">
   <div class="text clamp">{{ inner }}</div>
   <label class="more" for="more-{{ e.id }}"><span class="more-open">Read more</span><span class="more-close">Show less</span></label>
